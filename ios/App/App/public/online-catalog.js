@@ -1,12 +1,30 @@
 /* Public Audius and Internet Archive catalogues. No user key or account. */
 window.DMOnlineCatalog=(()=>{
   const ios=()=>window.Capacitor?.getPlatform?.()==='ios'||document.documentElement.dataset.platform==='ios';
+  async function nativeHttpGet(url,headers={}){
+    const http=window.Capacitor?.Plugins?.CapacitorHttp;
+    if(ios()&&typeof http?.request==='function'){
+      const res=await http.request({url,method:'GET',headers,connectTimeout:10000,readTimeout:20000});
+      if(res.status<200||res.status>=300)throw Error('HTTP '+res.status);
+      if(typeof res.data==='string'){try{return JSON.parse(res.data);}catch{return res.data;}}return res.data;
+    }
+    if(ios()&&window.DMIOS){if(headers.Accept==='application/xml'&&window.DMIOS.text)return window.DMIOS.text(url);if(window.DMIOS.json)return window.DMIOS.json(url);}
+    const response=await DMCompat.fetchWithTimeout(url,{headers,cache:'no-store'},20000);if(!response.ok)throw Error('HTTP '+response.status);
+    const body=await response.text();try{return JSON.parse(body);}catch{return body;}
+  }
+  async function youtubeCatalog(playlistId){
+    const saved=await (await fetch('youtube-fallback.json')).json();
+    const xml=await nativeHttpGet('https://www.youtube.com/feeds/videos.xml?'+(playlistId?'playlist_id='+encodeURIComponent(playlistId):'channel_id='+encodeURIComponent(saved.channelId)),{Accept:'application/xml'});
+    const doc=new DOMParser().parseFromString(String(xml),'application/xml');if(doc.querySelector('parsererror'))throw Error('Feed YouTube non valido');
+    const videos=Array.from(doc.getElementsByTagName('entry')).map(entry=>{const id=entry.getElementsByTagNameNS('*','videoId')[0]?.textContent||'';return {id,title:entry.getElementsByTagName('title')[0]?.textContent||'Compilation',published:entry.getElementsByTagName('published')[0]?.textContent||'',thumbnail:'https://i.ytimg.com/vi/'+id+'/hqdefault.jpg'};}).filter(video=>/^[\w-]{11}$/.test(video.id));
+    return {...saved,playlists:[],videos};
+  }
   const native=()=>document.documentElement.dataset.platform==='android';
   const proxy=url=>{if(!url||!/^https:\/\//i.test(url)||new URL(url,location.href).origin===location.origin)return url;return native()?'/api/public?url='+encodeURIComponent(url):url;};
   const requests=new Map();let sequence=0;
   window.dmOnlineCatalogResult=(id,ok,body)=>{const request=requests.get(String(id));if(!request)return;requests.delete(String(id));clearTimeout(request.timer);if(!ok){request.reject(Error(body||'Catalogo non disponibile'));return;}try{request.resolve(JSON.parse(body));}catch{request.reject(Error('Risposta del catalogo non valida'));}};
   function nativeJson(url){return new Promise((resolve,reject)=>{const id=String(++sequence),timer=setTimeout(()=>{requests.delete(id);reject(Error('Il catalogo non risponde. Riprova.'));},32000);requests.set(id,{resolve,reject,timer});try{window.AndroidMedia.fetchOnlineJson(id,url);}catch(error){requests.delete(id);clearTimeout(timer);reject(error);}});}
-  async function json(url){if(ios())return window.DMIOS.json(url);if(native()&&typeof window.AndroidMedia?.fetchOnlineJson==='function')return nativeJson(url);let response;try{response=await DMCompat.fetchWithTimeout(proxy(url),{},18000);if(!response.ok)throw Error('HTTP '+response.status);}catch(error){if(native())throw error;response=await DMCompat.fetchWithTimeout('/api/public?url='+encodeURIComponent(url),{},18000);if(!response.ok)throw error;}return response.json();}
+  async function json(url){if(ios())return nativeHttpGet(url,{Accept:'application/json'});if(native()&&typeof window.AndroidMedia?.fetchOnlineJson==='function')return nativeJson(url);let response;try{response=await DMCompat.fetchWithTimeout(proxy(url),{},18000);if(!response.ok)throw Error('HTTP '+response.status);}catch(error){if(native())throw error;response=await DMCompat.fetchWithTimeout('/api/public?url='+encodeURIComponent(url),{},18000);if(!response.ok)throw error;}return response.json();}
   const duration=value=>String(value||'').includes(':')?String(value).split(':').reduce((n,v)=>n*60+Number(v),0):Number(value)||0;
   const text=value=>(Array.isArray(value)?value.join(', '):String(value||'')).replace(/\\u([0-9a-f]{4})/gi,(_,h)=>String.fromCharCode(parseInt(h,16))).replace(/&(?:amp|lt|gt|quot|apos|#39);/g,v=>({'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&apos;':"'",'&#39;':"'"}[v]));
   const categoryGroups=[["Hit & Italia",["Trending","Musica Italiana","Pop Italiano","Cantautori Italiani","Dance Italiana","Hit Estate","Pop Internazionale","Top Charts"]],["Decenni & Revival",["60s Oldies","70s Disco & Funk","80s Pop & New Wave","80s Italo Disco","90s Dance & Eurodance","90s House Classics","90s Pop & Rock","2000s Dance & Pop","2010s Club Hits"]],["Dance, House & Club",["Dance","House","Deep House","Tech House","Progressive House","Vocal & Soulful House","Future House","Tropical House","Afro & Tribal House","Nu-Disco & Indie Dance","Electro","Electronic","EDM Festival","Hardstyle","Hardcore / Gabber","Happy Hardcore"]],["Techno, Trance & Bass",["Techno","Melodic Techno","Minimal Techno","Acid Techno","Trance","Psytrance","Uplifting Trance","Drum & Bass","Jungle","Dubstep","Future Bass","Trap","Breakbeat","Garage / UKG"]],["Latino & Caraibico",["Latin Hits","Salsa","Merengue","Bachata","Cha Cha Cha","Cumbia","Reggaeton","Dembow","Samba","Bossa Nova","Tango","Mariachi & Ranchera","Flamenco","Kizomba","Zouk"]],["Chill, Lounge & Strumentale",["Chill / Lounge","Downtempo","Ambient","Lo-Fi Beats","Meditation & Spa","Piano Solo","Classical","Opera","Acoustic & Unplugged","Soundtrack / Colonne Sonore","Workout & Gym Mix"]],["Urban, Rock, Jazz & World",["Hip-Hop / Rap","Old School Hip-Hop","R&B / Soul","Funk","Disco","Rock","Classic Rock","Hard Rock","Heavy Metal","Punk","Indie / Alternative","Jazz","Smooth Jazz","Blues","Country","Folk","Reggae","Dub","Ska","Afrobeats","Amapiano","World & Ethnic"]]];
@@ -149,5 +167,5 @@ window.DMOnlineCatalog=(()=>{
     archiveQuery:archiveQuery(category.query||category.genre||'',category.netlabels,category),
     audiusPath:'/v1/tracks/'+(category.query?'search?query='+encodeURIComponent(category.query):'trending?time='+(category.genre?'allTime':'week'))+'&limit=30&app_name=DMPlayer'+(category.genre?'&genre='+encodeURIComponent(category.genre):'')
   }));}
-  return {search,proxy,previews,categories,illustratedCover,realCover,saveRealCover,resetPreviews,lookupLiveCover,forgetLiveCover,autoCategories};
+  return {nativeHttpGet,youtubeCatalog,search,proxy,previews,categories,illustratedCover,realCover,saveRealCover,resetPreviews,lookupLiveCover,forgetLiveCover,autoCategories};
 })();

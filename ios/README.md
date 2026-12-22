@@ -1,8 +1,8 @@
 # DM Audio Player per iPhone e iPad
 
-Progetto Capacitor iOS separato dall'app Android Java esistente. Core, CLI e piattaforma iOS sono allineati alla versione **8.7.1**. La versione dell'app resta **0.1.81**.
+Progetto Capacitor iOS separato dall'app Android Java esistente. Core, CLI e piattaforma iOS sono allineati alla versione **8.7.1**. La versione dell'app resta **0.1.84**.
 
-L'archivio `DM-Player-iOS-progetto-0.1.81.zip` contiene il progetto iOS, gli asset web e il workflow; non contiene la build Android né le sue chiavi di firma.
+L'archivio `DM-Player-iOS-progetto-0.1.84.zip` contiene il progetto iOS, gli asset web e il workflow; non contiene la build Android né le sue chiavi di firma.
 
 ## Preparazione e sincronizzazione
 

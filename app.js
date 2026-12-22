@@ -38,6 +38,7 @@ function updateLayout(){
     visual.style.width=size+'px';visual.style.height=size+'px';
   }
   if(IS_IOS_APP&&mode==='local'&&panel.hidden){const size=Math.max(1,Math.min(parseFloat(visual.style.width)||310,innerWidth*.82,310));visual.style.width=size+'px';visual.style.height=size+'px';slot.style.width=portrait?size+'px':slot.style.width;}
+  if(IS_IOS_APP&&isLiveMode()&&panel.hidden){const size=Math.max(1,Math.min(innerWidth*.74,250,innerHeight*.34,parseFloat(visual.style.width)||250,available-details.offsetHeight-8));visual.style.width=size+'px';visual.style.height=size+'px';slot.style.height=size+'px';if(portrait)slot.style.flex='0 0 '+size+'px';}
   if(typeof audioVisualizer!=='undefined')audioVisualizer.resize();
 }
 function normalizeLiveBaseUrl(raw){
@@ -163,7 +164,7 @@ function videoTile(video,className){
 }
 async function openCompilationGroup(group){
   const selection=++youtubeSelection;
-  if(group.playlistId){$('compilation-status').textContent='Caricamento '+group.title+'…';try{const data=IS_IOS_APP?await DMIOS.youtube(group.playlistId):await (async()=>{const r=await DMCompat.fetchWithTimeout('/api/youtube?playlist='+encodeURIComponent(group.playlistId),{},45000);if(!r.ok)throw Error();return r.json();})();if(!data.videos?.length)throw Error(data.error||'Video non disponibili');if(selection!==youtubeSelection||mode!=='stream'||streamingSection!=='compilations')return;group.videos=data.videos.sort((a,b)=>(Date.parse(b.published)||0)-(Date.parse(a.published)||0));}catch(e){if(selection===youtubeSelection)$('compilation-status').textContent=e.message||'Video non disponibili. Riprova.';return;}}
+  if(group.playlistId){$('compilation-status').textContent='Caricamento '+group.title+'…';try{const data=IS_IOS_APP?await (await requireOnlineCatalog()).youtubeCatalog(group.playlistId):await (async()=>{const r=await DMCompat.fetchWithTimeout('/api/youtube?playlist='+encodeURIComponent(group.playlistId),{},45000);if(!r.ok)throw Error();return r.json();})();if(!data.videos?.length)throw Error(data.error||'Video non disponibili');if(selection!==youtubeSelection||mode!=='stream'||streamingSection!=='compilations')return;group.videos=data.videos.sort((a,b)=>(Date.parse(b.published)||0)-(Date.parse(a.published)||0));}catch(e){if(selection===youtubeSelection)$('compilation-status').textContent=e.message||'Video non disponibili. Riprova.';return;}}
   $('youtube-strip').replaceChildren();
   for(const video of group.videos){const tile=videoTile(video,'youtube-video-tile');tile.dataset.videoId=video.id;tile.title=video.title;tile.setAttribute('aria-label','Riproduci '+video.title);tile.onclick=()=>openCompilation(video);$('youtube-strip').appendChild(tile);}
   $('youtube-strip').scrollLeft=0;openCompilation(group.videos[0]);
@@ -264,7 +265,7 @@ async function loadCompilations(force=false){
   let cached;try{cached=JSON.parse(localStorage.getItem('dm-youtube-catalog')||'null');if(cached?.videos?.length)renderYouTubeCatalog(cached);}catch{}
   $('compilation-status').textContent='Aggiornamento compilation…';
   try{
-    const data=IS_IOS_APP?await DMIOS.youtube():await (async()=>{const response=await DMCompat.fetchWithTimeout('/api/youtube'+(force?'?refresh=1':''),{cache:'no-store'},150000);if(!response.ok)throw Error();return response.json();})();if(!Array.isArray(data.videos)||!data.videos.length)throw Error();
+    const data=IS_IOS_APP?await (await requireOnlineCatalog()).youtubeCatalog():await (async()=>{const response=await DMCompat.fetchWithTimeout('/api/youtube'+(force?'?refresh=1':''),{cache:'no-store'},150000);if(!response.ok)throw Error();return response.json();})();if(!Array.isArray(data.videos)||!data.videos.length)throw Error();
     renderYouTubeCatalog(data);try{localStorage.setItem('dm-youtube-catalog',JSON.stringify(data));}catch{}compilationLoaded=true;
     $('compilation-status').textContent=data.playlists?.length?(data.catalogStale||data.playlists.some(p=>p.catalogPartial)?'Playlist e podcast · elenco parziale salvato':'Playlist e podcast · @DanceMusicRobDJ'):'Compilation dal feed · catalogo playlist non disponibile';
   }catch{
@@ -852,6 +853,7 @@ function present(track) {
   showCover(track); mediaInfo(track);
 }
 function resetInfo() {
+  if(IS_IOS_APP){$('cover').hidden=false;$('cover').style.visibility='visible';}
   presentation = null; coverEpoch++; $('cover').onerror = null; $('cover').src = DEFAULT_COVER;
   coverCredit(''); scrolling('credits', ''); $('elapsed').textContent = '0:00';
   $('duration').textContent = isLiveMode() ? 'LIVE' : '0:00'; $('seek').value = 0;
@@ -975,7 +977,13 @@ document.addEventListener('visibilitychange',resumeLiveMetadata);
 window.addEventListener('dm:app-resumed',resumeLiveMetadata);
 window.addEventListener('load',resumeLiveMetadata);
 async function fetchIOSMetadata(url){
-  // CapacitorHttp (enabled in the native config) handles HTTP LAN requests outside CORS.
+  const http=window.Capacitor?.Plugins?.CapacitorHttp;
+  if(typeof http?.request==='function'){
+    const res=await http.request({url,method:'GET',headers:{Accept:'application/json'},connectTimeout:6000,readTimeout:10000});
+    if(res.status<200||res.status>=300)throw Error('HTTP '+res.status);
+    return typeof res.data==='string'?JSON.parse(res.data):res.data;
+  }
+  if(window.DMOnlineCatalog?.nativeHttpGet)return window.DMOnlineCatalog.nativeHttpGet(url,{Accept:'application/json'});
   if(window.DMIOS?.json)return window.DMIOS.json(url);
   const response=await DMCompat.fetchWithTimeout(url,{cache:'no-store'},10000);
   if(!response.ok)throw Error('HTTP '+response.status);return response.json();
