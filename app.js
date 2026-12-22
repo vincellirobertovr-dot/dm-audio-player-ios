@@ -1,6 +1,7 @@
 const $ = id => document.getElementById(id), audio = $('audio');
 const IS_ANDROID_APP = document.documentElement.dataset.platform === 'android';
 const IS_IOS_APP = window.Capacitor?.getPlatform?.() === 'ios' || document.documentElement.dataset.platform === 'ios';
+if(IS_IOS_APP)document.documentElement.classList.add('is-ios');
 if(IS_IOS_APP)setTimeout(()=>{try{window.dmDismissIOSIntro?.();}catch(err){console.error(err);}},1800);
 function updateLayout(){
   const main=document.querySelector('main'),nav=main.querySelector('nav'),player=document.querySelector('.player'),deck=document.querySelector('.deck'),slot=document.querySelector('.artwork-slot'),panel=$('playlist-panel'),visual=$('visual-panel'),details=document.querySelector('.details');
@@ -21,7 +22,7 @@ function updateLayout(){
   if(portrait){
     details.style.height='';
     // v0.1.28 geometry: square centered horizontally at the top of the deck.
-    const boxSize=isOnlinePlayback()?Math.max(120,Math.min(window.innerWidth*.76,available-details.offsetHeight-8)):Math.max(originalVisual?1:200,Math.min(window.innerWidth*.90,height-260));
+    const boxSize=IS_IOS_APP&&mode==='local'?Math.max(1,Math.min(window.innerWidth*.82,310,available-details.offsetHeight-12)):isOnlinePlayback()?Math.max(120,Math.min(window.innerWidth*.76,available-details.offsetHeight-8)):Math.max(originalVisual?1:200,Math.min(window.innerWidth*.90,height-260));
     const artworkHeight=panel.hidden?boxSize:Math.max(220,available-details.offsetHeight-6);
     slot.style.height=artworkHeight+'px';slot.style.width='100%';
     slot.style.flex=panel.hidden?'0 0 '+boxSize+'px':'1 1 auto';
@@ -36,6 +37,7 @@ function updateLayout(){
     panel.style.height=available+'px';const size=Math.max(1,Math.min(slot.clientWidth,originalVisual?(mode==='stream'?Math.min(deck.clientHeight,height-70):height-70):available));
     visual.style.width=size+'px';visual.style.height=size+'px';
   }
+  if(IS_IOS_APP&&mode==='local'&&panel.hidden){const size=Math.max(1,Math.min(parseFloat(visual.style.width)||310,innerWidth*.82,310));visual.style.width=size+'px';visual.style.height=size+'px';slot.style.width=portrait?size+'px':slot.style.width;}
   if(typeof audioVisualizer!=='undefined')audioVisualizer.resize();
 }
 function normalizeLiveBaseUrl(raw){
@@ -143,7 +145,7 @@ function openCompilation(video){
   if(IS_ANDROID_APP){requestAnimationFrame(syncYouTubePlayer);}
   else{
     const frame=document.createElement('iframe');frame.title=video.title;frame.allow='autoplay; encrypted-media; fullscreen; picture-in-picture';frame.allowFullscreen=true;frame.referrerPolicy='strict-origin-when-cross-origin';
-    frame.src='https://www.youtube-nocookie.com/embed/'+video.id+'?autoplay=1&playsinline=1&rel=0&origin='+encodeURIComponent(location.origin);$('youtube-container').appendChild(frame);
+    frame.src='https://www.youtube-nocookie.com/embed/'+video.id+'?autoplay=1&playsinline=1&enablejsapi=1&rel=0&origin='+encodeURIComponent(IS_IOS_APP?'https://www.youtube.com':location.origin);$('youtube-container').appendChild(frame);
   }
   updateLayout();
 }
@@ -972,6 +974,12 @@ function resumeLiveMetadata(){if(isLiveMode()&&!document.hidden)startLiveMetadat
 document.addEventListener('visibilitychange',resumeLiveMetadata);
 window.addEventListener('dm:app-resumed',resumeLiveMetadata);
 window.addEventListener('load',resumeLiveMetadata);
+async function fetchIOSMetadata(url){
+  // CapacitorHttp (enabled in the native config) handles HTTP LAN requests outside CORS.
+  if(window.DMIOS?.json)return window.DMIOS.json(url);
+  const response=await DMCompat.fetchWithTimeout(url,{cache:'no-store'},10000);
+  if(!response.ok)throw Error('HTTP '+response.status);return response.json();
+}
 async function metadata(token,generation=liveMetadataGeneration,force=false) {
   if(!isLiveMode()||token!==epoch||generation!==liveMetadataGeneration)return;
   if(!force&&liveMetadataPending?.generation===generation&&liveMetadataPending.token===token)return;
@@ -981,7 +989,7 @@ async function metadata(token,generation=liveMetadataGeneration,force=false) {
     const direct=new URL('/metadata',normalizeLiveBaseUrl(base));direct.searchParams.set('t',String(stamp));
     // Android always requests metadata through its native same-origin bridge, even before Play.
     const endpoint=IS_IOS_APP?direct:new URL(recasterPath('metadata'),location.href);endpoint.searchParams.set('t',String(stamp));
-    const m=IS_IOS_APP?await DMIOS.json(endpoint.href):await (async()=>{
+    const m=IS_IOS_APP?await fetchIOSMetadata(endpoint.href):await (async()=>{
       const response=await DMCompat.fetchWithTimeout(endpoint.href,{cache:'no-store'},6000);if(!response.ok)throw Error();return response.json();
     })();
     if(!m||typeof m!=='object'||Array.isArray(m))throw Error('Metadati LIVE non validi');

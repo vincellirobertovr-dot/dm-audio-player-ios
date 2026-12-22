@@ -535,3 +535,9 @@ html.legacy-android-visuals .is-live-connected .live-label{color:#c8ffe8;text-sh
 @media(prefers-reduced-motion:reduce){html.legacy-android-visuals .is-live-connected .live-on-air,html.legacy-android-visuals .is-live-connected .live-label{animation:none}}
 
 
+
+/* iOS-only safe areas and contained, square local artwork. */
+html.is-ios main,html[data-platform="ios"] main{padding-top:max(env(safe-area-inset-top,0px),22px)!important}
+html[data-platform="ios"] body:not(.streaming) .artwork-slot{min-width:0;max-width:100%;margin-left:auto;margin-right:auto}
+html[data-platform="ios"] body:not(.streaming) #visual-panel{width:100%;max-width:min(82vw,310px);aspect-ratio:1 / 1;margin:0 auto;box-sizing:border-box}
+html[data-platform="ios"] body:not(.streaming) #cover{width:100%;height:100%;max-width:100%;object-fit:cover;box-sizing:border-box}

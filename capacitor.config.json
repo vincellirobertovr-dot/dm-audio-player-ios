@@ -11,6 +11,8 @@
     "preferredContentMode": "mobile"
   },
   "plugins": {
-    "CapacitorHttp": { "enabled": false }
+    "CapacitorHttp": {
+      "enabled": true
+    }
   }
 }
