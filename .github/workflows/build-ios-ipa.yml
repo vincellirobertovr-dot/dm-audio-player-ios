@@ -16,7 +16,10 @@ jobs:
       - name: Install dependencies and sync iOS
         run: |
           npm install
+          mkdir -p www-ios
+          cp -R index.html style.css app.js audio-visualizer.js online-catalog.js www-ios/ 2>/dev/null || true
           npx cap sync ios
+
 
       - name: Build unsigned iOS archive
         run: |
