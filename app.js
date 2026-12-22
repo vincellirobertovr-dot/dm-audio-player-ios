@@ -38,7 +38,7 @@ function updateLayout(){
     visual.style.width=size+'px';visual.style.height=size+'px';
   }
   if(IS_IOS_APP&&mode==='local'&&panel.hidden){const size=Math.max(1,Math.min(parseFloat(visual.style.width)||310,innerWidth*.82,310));visual.style.width=size+'px';visual.style.height=size+'px';slot.style.width=portrait?size+'px':slot.style.width;}
-  if(IS_IOS_APP&&isLiveMode()&&panel.hidden){const size=Math.max(1,Math.min(innerWidth*.74,250,innerHeight*.34,parseFloat(visual.style.width)||250,available-details.offsetHeight-8));visual.style.width=size+'px';visual.style.height=size+'px';slot.style.height=size+'px';if(portrait)slot.style.flex='0 0 '+size+'px';}
+  if(IS_IOS_APP&&isLiveMode()&&panel.hidden){const size=Math.max(1,Math.min(innerWidth*(innerWidth>=700?.56:.74),innerWidth>=700?420:250,innerHeight*(innerWidth>=700?.46:.34),available-details.offsetHeight-8));visual.style.width=size+'px';visual.style.height=size+'px';slot.style.height=size+'px';if(portrait)slot.style.flex='0 0 '+size+'px';}
   if(typeof audioVisualizer!=='undefined')audioVisualizer.resize();
 }
 function normalizeLiveBaseUrl(raw){
@@ -230,11 +230,12 @@ function updateOnlinePreviewButtons(){
   window.DMEnhancements?.markOnlineRows?.();
 }
 async function previewOnlineTrack(track,rows,forceStart=false){
+  if(IS_IOS_APP&&!window.DMOnlineCatalog){$('online-message').textContent='Catalogo in caricamento: riprova tra un istante';requireOnlineCatalog().catch(()=>{});return;}
   const selection=onlineSearchGeneration;if(!window.DMOnlineCatalog)try{await requireOnlineCatalog();}catch(e){$('online-message').textContent=e.message;return;}if(mode!=='stream'||streamingSection!=='explore'||selection!==onlineSearchGeneration)return;
   if(onlineCurrent?.id===track.id&&!forceStart&&!audio.ended){togglePlayback();updateOnlinePreviewButtons();return;}
   window.DMEnhancements?.releaseNativePlayback?.();pause();mediaState('paused');onlineQueue=rows;onlineCurrent=track;streamWanted=false;clearInterval(timer);epoch++;
   document.body.classList.remove('online-playing');document.body.classList.add('explore-browser','online-preview');$('online-browser').hidden=false;$('online-player-bar').hidden=true;$('visual-panel').hidden=true;
-  try{audio.preload='auto';audio.src=onlineAudioUrl(track.url);}catch(e){$('online-message').textContent=e.message;return;}resetInfo();present({...track,coverUrl:track.coverUrl?onlineUrl(track.coverUrl):DEFAULT_COVER});play();window.DMEnhancements?.onlineStarted?.(track);updateOnlinePreviewButtons();updateLayout();
+  try{audio.preload='auto';audio.src=onlineAudioUrl(track.url);}catch(e){$('online-message').textContent=e.message;return;}const previewStart=IS_IOS_APP?play():null;resetInfo();present({...track,coverUrl:track.coverUrl?onlineUrl(track.coverUrl):DEFAULT_COVER});if(!IS_IOS_APP)play();if(previewStart)previewStart.catch(error=>console.error('Anteprima iOS',error));window.DMEnhancements?.onlineStarted?.(track);updateOnlinePreviewButtons();updateLayout();
 }
 async function playOnlineTrack(track){
   const continuing=onlineCurrent?.id===track.id&&(window.DMEnhancements?.nativeActive||audio.getAttribute('src')&&!audio.error&&!audio.ended);
@@ -369,7 +370,8 @@ let liveStreamNeedsReset=false;
 let androidStream = null;
 function prepareLiveStream(){if(!androidStream&&IS_ANDROID_APP&&window.DMRecasterStream&&window.MediaSource&&MediaSource.isTypeSupported('audio/mpeg'))androidStream=new DMRecasterStream(audio,recasterPath('audio'),()=>reconnect());if(androidStream)androidStream.address=recasterPath('audio');}
 const coverCache = new Map();
-const DEFAULT_COVER = 'assets/cover.jpg';
+const DEFAULT_COVER = IS_IOS_APP?'assets/dm-logo.png':'assets/cover.jpg';
+if(IS_IOS_APP){$('cover').src=DEFAULT_COVER;$('cover').alt='DM Dance Music';}
 const METADATA_APP_NAME = 'DM Audio Player by RobDJ';
 const SINGLE_COVER_VERSION = 2;
 try {localStorage.removeItem('dm-audd-token');} catch {}
@@ -1003,6 +1005,7 @@ async function metadata(token,generation=liveMetadataGeneration,force=false) {
     if(!m||typeof m!=='object'||Array.isArray(m))throw Error('Metadati LIVE non validi');
     if(!current())return;
     updateLiveTrackTiming(m);
+    if(IS_IOS_APP)audioVisualizer.liveBpm=Number(String(m.bpm||'').replace(',','.'))||0;
     const signature = JSON.stringify([m.title,m.artist,m.author,m.album,m.genre,m.year,m.bpm,m.artwork,m.broadcastName,liveTrackTiming.key,liveTrackTiming.duration]);
     if (force || signature !== streamSignature || !document.body.classList.contains('live-ready')) {
       streamSignature = signature;
@@ -1146,6 +1149,7 @@ $('playback-mode').onclick = () => {
   status(shuffle ? 'Riproduzione casuale' : 'Riproduzione continua');
 };
 $('playlist-toggle').onclick = () => {
+  if(IS_IOS_APP&&isLiveMode()){libraryView='playlist';libraryGroup=null;render();}
   if(isOnlinePlayback()){leaveOnlinePlayer();onlineShowingSaved=true;setOnlineCategoryTitle('Playlist Online');$('online-message').textContent='Playlist Online';renderOnlineList(onlinePlaylist.slice());return;}
   const panel = $('playlist-panel'), button = $('playlist-toggle'),visualPanel=$('visual-panel');
   panel.hidden = !panel.hidden;

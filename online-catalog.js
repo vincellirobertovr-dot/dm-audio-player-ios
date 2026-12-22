@@ -8,12 +8,23 @@ window.DMOnlineCatalog=(()=>{
       if(res.status<200||res.status>=300)throw Error('HTTP '+res.status);
       if(typeof res.data==='string'){try{return JSON.parse(res.data);}catch{return res.data;}}return res.data;
     }
-    if(ios()&&window.DMIOS){if(headers.Accept==='application/xml'&&window.DMIOS.text)return window.DMIOS.text(url);if(window.DMIOS.json)return window.DMIOS.json(url);}
+    if(ios()&&window.DMIOS){if((headers.Accept==='application/xml'||headers.Accept==='text/html')&&window.DMIOS.text)return window.DMIOS.text(url);if(window.DMIOS.json)return window.DMIOS.json(url);}
     const response=await DMCompat.fetchWithTimeout(url,{headers,cache:'no-store'},20000);if(!response.ok)throw Error('HTTP '+response.status);
     const body=await response.text();try{return JSON.parse(body);}catch{return body;}
   }
+  function youtubeInitialData(html){
+    const marker=String(html).match(/(?:var\s+ytInitialData|window\["ytInitialData"\]|ytInitialData)\s*=\s*/);if(!marker)throw Error('Catalogo YouTube non presente');
+    const start=html.indexOf('{',marker.index+marker[0].length);let depth=0,quoted=false,escaped=false;
+    for(let i=start;i<html.length;i++){const c=html[i];if(quoted){if(escaped)escaped=false;else if(c==='\\')escaped=true;else if(c==='"')quoted=false;}else if(c==='"')quoted=true;else if(c==='{')depth++;else if(c==='}'&&--depth===0)return JSON.parse(html.slice(start,i+1));}throw Error('Catalogo YouTube incompleto');
+  }
+  function youtubeVideos(data){const videos=[],seen=new Set(),pending=[data];while(pending.length){const value=pending.pop();if(!value||typeof value!=='object')continue;const video=value.videoRenderer||value.gridVideoRenderer||value.videoWithContextRenderer;if(video&&/^[\w-]{11}$/.test(video.videoId||'')&&!seen.has(video.videoId)){seen.add(video.videoId);videos.push({id:video.videoId,title:video.title?.simpleText||video.title?.runs?.map(r=>r.text).join('')||'Video',thumbnail:'https://i.ytimg.com/vi/'+video.videoId+'/hqdefault.jpg'});}for(const key of Object.keys(value).reverse())if(typeof value[key]==='object')pending.push(value[key]);}return videos;}
+  async function youtubeSearch(query){
+    const page=await nativeHttpGet('https://www.youtube.com/results?search_query='+encodeURIComponent(query),{Accept:'text/html'});
+    return {videos:youtubeVideos(youtubeInitialData(String(page)))};
+  }
   async function youtubeCatalog(playlistId){
     const saved=await (await fetch('youtube-fallback.json')).json();
+    if(!playlistId)try{const page=await nativeHttpGet('https://www.youtube.com/@DanceMusicRobDJ/videos',{Accept:'text/html'}),videos=youtubeVideos(youtubeInitialData(String(page)));if(videos.length)return {...saved,playlists:[],videos};}catch(error){console.warn('Catalogo canale: uso feed pubblico',error);}
     const xml=await nativeHttpGet('https://www.youtube.com/feeds/videos.xml?'+(playlistId?'playlist_id='+encodeURIComponent(playlistId):'channel_id='+encodeURIComponent(saved.channelId)),{Accept:'application/xml'});
     const doc=new DOMParser().parseFromString(String(xml),'application/xml');if(doc.querySelector('parsererror'))throw Error('Feed YouTube non valido');
     const videos=Array.from(doc.getElementsByTagName('entry')).map(entry=>{const id=entry.getElementsByTagNameNS('*','videoId')[0]?.textContent||'';return {id,title:entry.getElementsByTagName('title')[0]?.textContent||'Compilation',published:entry.getElementsByTagName('published')[0]?.textContent||'',thumbnail:'https://i.ytimg.com/vi/'+id+'/hqdefault.jpg'};}).filter(video=>/^[\w-]{11}$/.test(video.id));
@@ -167,5 +178,5 @@ window.DMOnlineCatalog=(()=>{
     archiveQuery:archiveQuery(category.query||category.genre||'',category.netlabels,category),
     audiusPath:'/v1/tracks/'+(category.query?'search?query='+encodeURIComponent(category.query):'trending?time='+(category.genre?'allTime':'week'))+'&limit=30&app_name=DMPlayer'+(category.genre?'&genre='+encodeURIComponent(category.genre):'')
   }));}
-  return {nativeHttpGet,youtubeCatalog,search,proxy,previews,categories,illustratedCover,realCover,saveRealCover,resetPreviews,lookupLiveCover,forgetLiveCover,autoCategories};
+  return {nativeHttpGet,youtubeCatalog,youtubeSearch,search,proxy,previews,categories,illustratedCover,realCover,saveRealCover,resetPreviews,lookupLiveCover,forgetLiveCover,autoCategories};
 })();

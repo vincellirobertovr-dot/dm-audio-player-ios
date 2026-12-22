@@ -133,6 +133,16 @@ class DMAudioVisualizer {
     if (document.hidden || !this.active) return;
     this.lastAnalysisAt=now;
     this.analyser.getByteFrequencyData(this.frequency);
+    const ios=window.Capacitor?.getPlatform?.()==='ios'||document.documentElement.dataset.platform==='ios',live=document.body.classList.contains('streaming')&&!document.body.classList.contains('explore-theme')&&!document.body.classList.contains('show-compilations');
+    const silent=!this.frequency.some(value=>value>0);this.generatedSpectrum=false;
+    if(ios&&live&&silent&&this.liveBpm>0){
+      if(!this.zeroSpectrumSince)this.zeroSpectrumSince=now;
+      if(now-this.zeroSpectrumSince>=800){
+        this.generatedSpectrum=true;const phase=(now*this.liveBpm/60000)%1,kick=Math.exp(-phase*9);
+        for(let i=0;i<this.frequency.length;i++){const contour=Math.exp(-i/95),movement=.55+.45*Math.sin(i*.41+phase*Math.PI*2);this.frequency[i]=Math.round(255*contour*(.08+kick*.78)*movement);}
+      }
+    }else this.zeroSpectrumSince=0;
+    this.panel.dataset.analysis=this.generatedSpectrum?'bpm-animation':'audio';
     this.channels.forEach((a, i) => {
       a.getFloatTimeDomainData(this.samples[i]);
       let sum = 0, peak = 0;
@@ -144,11 +154,18 @@ class DMAudioVisualizer {
       if (peakLevel >= this.peaks[i]) {this.peaks[i] = peakLevel; this.peakUntil[i] = now + 800;}
       else if (now > this.peakUntil[i]) this.peaks[i] = Math.max(peakLevel, this.peaks[i] - .015);
     });
+    if(this.generatedSpectrum){
+      const phase=(now*this.liveBpm/60000)%1,level=.12+.8*Math.exp(-phase*9);
+      for(let channel=0;channel<2;channel++){
+        this.levels[channel]=level;this.peaks[channel]=Math.max(level,this.peaks[channel]*.97);
+        for(let i=0;i<this.samples[channel].length;i++)this.samples[channel][i]=Math.sin(i*.07+phase*Math.PI*2+channel*.2)*level*.65;
+      }
+    }
   }
   liquidEnergy(now){
     if(document.hidden||!this.active){this.liquidBass=0;return 0;}
     // Observe the existing audio path only; the seekbar never creates a source.
-    this.analyser.getByteFrequencyData(this.liquidFrequency);
+    if(this.generatedSpectrum)this.liquidFrequency.set(this.frequency);else this.analyser.getByteFrequencyData(this.liquidFrequency);
     let bass=0;const count=Math.min(15,this.liquidFrequency.length);
     for(let i=0;i<count;i++)bass+=this.liquidFrequency[i];
     const target=Math.max(0,Math.min(1,bass/(count*255)));
@@ -185,7 +202,7 @@ class DMAudioVisualizer {
     if (id === 'waveform') this.waveform();
     if (id === 'spatial') this.spatial();
     if (id === 'led' || id === 'nexus') this.meters(id === 'nexus');
-    this.text(this.active ? 'L / R · AUDIO LIVE' : 'IN ATTESA DI AUDIO', this.size / 2,
+    this.text(this.generatedSpectrum?'ANIMAZIONE BPM':this.active ? 'L / R · AUDIO LIVE' : 'IN ATTESA DI AUDIO', this.size / 2,
       this.size * .88, '#6d839d', 9, 'center');
   }
   coverSpectrum() {

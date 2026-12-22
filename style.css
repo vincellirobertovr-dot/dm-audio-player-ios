@@ -550,3 +550,14 @@ html.is-ios .logo-cube{-webkit-transform-style:preserve-3d;transform-style:prese
 html.is-ios .logo-cube .face{background-color:#16455e;background-image:url('assets/logo.png');-webkit-backface-visibility:hidden;backface-visibility:hidden;box-shadow:inset 0 0 12px rgba(80,210,255,.55),0 0 8px rgba(45,180,255,.45);border-color:#59cfff;filter:brightness(1.35)}
 html.is-ios .streaming-logo .logo-cube .face{background-color:#124734;border-color:#5cffb5;box-shadow:inset 0 0 12px rgba(25,230,140,.55);filter:brightness(1.35)}
 html.is-ios body:not(.streaming) #visual-panel[data-visual="cover"] #cover{display:block!important;visibility:visible!important;opacity:1!important}
+
+.ios-intro-logo{display:none}
+html.is-ios #intro>.logo-stage{display:none!important}
+html.is-ios #intro>.ios-intro-logo{display:block;width:min(64vw,300px);height:auto;object-fit:contain;filter:none;background:transparent}
+@media(min-width:700px){html.is-ios body.streaming:not(.explore-theme):not(.show-compilations) #visual-panel{max-width:min(56vw,420px);max-height:46vh}}
+
+/* iOS LIVE playlist must remain reachable above the system navigation area. */
+html.is-ios body.streaming:not(.explore-theme):not(.show-compilations) #playlist-toggle{pointer-events:auto!important;position:relative;z-index:5}
+html.is-ios body.streaming.playlist-open:not(.explore-theme):not(.show-compilations) #playlist-panel:not([hidden]){display:flex!important;min-height:180px;max-width:100%;overflow:hidden}
+html.is-ios body.streaming.playlist-open #tracks{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
+html.is-ios #splash-screen{display:block;object-fit:contain;background:transparent}
