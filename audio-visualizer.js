@@ -30,13 +30,13 @@ class DMAudioVisualizer {
       audio.addEventListener(event, () => {if(audio.paused||audio.ended)this.suspendProcessing();this.refresh();});
     }
     const wake=()=>{if(document.hidden){if(audio.paused)this.suspendProcessing();this.refresh();return;}if(!audio.paused)this.prepare().then(()=>this.refresh()).catch(()=>{});else this.refresh();};
-    document.addEventListener('visibilitychange',wake);window.addEventListener('focus',wake);window.addEventListener('pageshow',wake);window.addEventListener('dm:app-resumed',wake);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)this.stopLiveAnalysis();});document.addEventListener('visibilitychange',wake);window.addEventListener('focus',wake);window.addEventListener('pageshow',wake);window.addEventListener('dm:app-resumed',wake);
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(panel);
     this.updateMode();
   }
   allowPlayback(){this.outputBlocked=false;}
-  silenceOutput(){this.outputBlocked=true;this.manuallySuspended=true;cancelAnimationFrame(this.raf);this.raf=0;if(this.context){if(this.masterGain){this.masterGain.gain.cancelScheduledValues(this.context.currentTime);this.masterGain.gain.setValueAtTime(0,this.context.currentTime);}this.context.suspend().catch(()=>{});}}
+  silenceOutput(){this.stopLiveAnalysis();this.outputBlocked=true;this.manuallySuspended=true;cancelAnimationFrame(this.raf);this.raf=0;if(this.context){if(this.masterGain){this.masterGain.gain.cancelScheduledValues(this.context.currentTime);this.masterGain.gain.setValueAtTime(0,this.context.currentTime);}this.context.suspend().catch(()=>{});}}
   async prepare() {
     if(document.hidden||this.outputBlocked)return;
     this.manuallySuspended=false;
@@ -81,7 +81,8 @@ class DMAudioVisualizer {
     if(!this.context||['suspended','interrupted'].includes(this.context.state))this.prepare().then(()=>this.refresh()).catch(()=>{});
     else this.refresh();
   }
-  suspendProcessing(){if(!this.audio.paused&&!this.audio.ended)return;this.manuallySuspended=true;cancelAnimationFrame(this.raf);this.raf=0;if(this.context&&this.context.state==='running')this.context.suspend().catch(()=>{});}
+  stopLiveAnalysis(){if(this.liveReader)this.liveReader.stop();this.zeroSpectrumSince=0;}
+  suspendProcessing(){this.stopLiveAnalysis();if(!this.audio.paused&&!this.audio.ended)return;this.manuallySuspended=true;cancelAnimationFrame(this.raf);this.raf=0;if(this.context&&this.context.state==='running')this.context.suspend().catch(()=>{});}
   next() {this.mode = (this.mode + 1) % DMAudioVisualizer.modes.length;
     try {localStorage.setItem('dm-visual-mode', DMAudioVisualizer.modes[this.mode][0]);} catch {}
     this.updateMode();
@@ -134,16 +135,20 @@ class DMAudioVisualizer {
     this.lastAnalysisAt=now;
     this.analyser.getByteFrequencyData(this.frequency);
     const ios=window.Capacitor?.getPlatform?.()==='ios'||document.documentElement.dataset.platform==='ios',live=document.body.classList.contains('streaming')&&!document.body.classList.contains('explore-theme')&&!document.body.classList.contains('show-compilations');
-    const silent=!this.frequency.some(value=>value>0);this.generatedSpectrum=false;
-    if(ios&&live&&silent&&this.liveBpm>0){
+    const silent=!this.frequency.some(value=>value>0);
+    if(ios&&live&&silent&&!this.audio.paused){
       if(!this.zeroSpectrumSince)this.zeroSpectrumSince=now;
-      if(now-this.zeroSpectrumSince>=800){
-        this.generatedSpectrum=true;const phase=(now*this.liveBpm/60000)%1,kick=Math.exp(-phase*9);
-        for(let i=0;i<this.frequency.length;i++){const contour=Math.exp(-i/95),movement=.55+.45*Math.sin(i*.41+phase*Math.PI*2);this.frequency[i]=Math.round(255*contour*(.08+kick*.78)*movement);}
+      if(now-this.zeroSpectrumSince>800&&this.liveAnalysisUrl&&window.webkit?.messageHandlers?.dmLiveReader){
+        if(!this.liveReader)this.liveReader=new DMIOSLiveAnalysisReader(this.context);
+        if(!this.liveReader.id&&(!this.lastReaderAttempt||now-this.lastReaderAttempt>15000)){this.lastReaderAttempt=now;this.liveReader.start(this.liveAnalysisUrl);}
       }
-    }else this.zeroSpectrumSince=0;
-    this.panel.dataset.analysis=this.generatedSpectrum?'bpm-animation':'audio';
-    this.channels.forEach((a, i) => {
+    }else{this.zeroSpectrumSince=0;if(this.liveReader?.id)this.stopLiveAnalysis();}
+    const reading=!!(ios&&live&&silent&&this.liveReader?.ready);
+    if(reading)this.liveReader.main.getByteFrequencyData(this.frequency);
+    this.panel.dataset.analysis=reading?'native-mp3-samples':'audio';
+    if(!reading&&this.liveReader?.failed)this.panel.dataset.analysis='unavailable';
+    const channels=reading?this.liveReader.channels:this.channels;
+    channels.forEach((a, i) => {
       a.getFloatTimeDomainData(this.samples[i]);
       let sum = 0, peak = 0;
       for (const sample of this.samples[i]) {sum += sample * sample; peak = Math.max(peak, Math.abs(sample));}
@@ -154,18 +159,11 @@ class DMAudioVisualizer {
       if (peakLevel >= this.peaks[i]) {this.peaks[i] = peakLevel; this.peakUntil[i] = now + 800;}
       else if (now > this.peakUntil[i]) this.peaks[i] = Math.max(peakLevel, this.peaks[i] - .015);
     });
-    if(this.generatedSpectrum){
-      const phase=(now*this.liveBpm/60000)%1,level=.12+.8*Math.exp(-phase*9);
-      for(let channel=0;channel<2;channel++){
-        this.levels[channel]=level;this.peaks[channel]=Math.max(level,this.peaks[channel]*.97);
-        for(let i=0;i<this.samples[channel].length;i++)this.samples[channel][i]=Math.sin(i*.07+phase*Math.PI*2+channel*.2)*level*.65;
-      }
-    }
   }
   liquidEnergy(now){
     if(document.hidden||!this.active){this.liquidBass=0;return 0;}
     // Observe the existing audio path only; the seekbar never creates a source.
-    if(this.generatedSpectrum)this.liquidFrequency.set(this.frequency);else this.analyser.getByteFrequencyData(this.liquidFrequency);
+    const analyser=this.panel.dataset.analysis==='native-mp3-samples'&&this.liveReader?.ready?this.liveReader.main:this.analyser;analyser.getByteFrequencyData(this.liquidFrequency);
     let bass=0;const count=Math.min(15,this.liquidFrequency.length);
     for(let i=0;i<count;i++)bass+=this.liquidFrequency[i];
     const target=Math.max(0,Math.min(1,bass/(count*255)));
@@ -202,7 +200,7 @@ class DMAudioVisualizer {
     if (id === 'waveform') this.waveform();
     if (id === 'spatial') this.spatial();
     if (id === 'led' || id === 'nexus') this.meters(id === 'nexus');
-    this.text(this.generatedSpectrum?'ANIMAZIONE BPM':this.active ? 'L / R · AUDIO LIVE' : 'IN ATTESA DI AUDIO', this.size / 2,
+    this.text(this.liveReader?.failed?'ANALISI AUDIO NON DISPONIBILE':this.active ? 'L / R · AUDIO LIVE' : 'IN ATTESA DI AUDIO', this.size / 2,
       this.size * .88, '#6d839d', 9, 'center');
   }
   coverSpectrum() {
@@ -337,3 +335,63 @@ class DMAudioVisualizer {
 }
 window.DMAudioVisualizer = DMAudioVisualizer;
 
+
+// Real MP3 analysis only: an inaudible observation path, never a BPM generator.
+class DMIOSLiveAnalysisReader {
+  constructor(context){
+    this.context=context;this.main=context.createAnalyser();this.main.fftSize=2048;this.main.smoothingTimeConstant=.75;
+    this.split=context.createChannelSplitter(2);this.channels=[context.createAnalyser(),context.createAnalyser()];
+    this.channels.forEach((node,i)=>{node.fftSize=2048;this.split.connect(node,i);});
+    this.sink=context.createGain();this.sink.gain.value=0;this.main.connect(this.sink);this.channels.forEach(node=>node.connect(this.sink));this.sink.connect(context.destination);
+    this.sources=new Set();this.id='';this.bytes=new Uint8Array(0);this.frames=[];this.overlap=[];this.queue=[];this.decoding=false;this.readyUntil=0;this.nextAt=0;
+    window.addEventListener('dm:live-bytes',event=>this.receive(event.detail));
+  }
+  start(url){
+    const bridge=window.webkit?.messageHandlers?.dmLiveReader;
+    if(!bridge||this.id||!url)return;
+    this.id=String(Date.now())+'-'+Math.random().toString(16).slice(2);this.failed=false;this.headerRead=false;this.tagBytes=0;
+    bridge.postMessage({action:'start',id:this.id,url});
+  }
+  stop(){
+    if(this.id)window.webkit?.messageHandlers?.dmLiveReader?.postMessage({action:'stop',id:this.id});
+    this.id='';this.bytes=new Uint8Array(0);this.frames=[];this.overlap=[];this.queue=[];this.readyUntil=0;this.nextAt=0;
+    for(const node of this.sources){try{node.stop();node.disconnect();}catch{}}this.sources.clear();
+  }
+  get ready(){return !!this.id&&this.context.currentTime<this.readyUntil;}
+  receive(packet){
+    if(!packet||packet.id!==this.id||!this.id)return;
+    if(packet.error){console.warn('Analisi LIVE nativa:',packet.error);this.failed=true;this.stop();return;}
+    if(!packet.data)return;
+    try{
+      const binary=atob(packet.data),joined=new Uint8Array(this.bytes.length+binary.length);joined.set(this.bytes);for(let i=0;i<binary.length;i++)joined[this.bytes.length+i]=binary.charCodeAt(i);
+      let at=0;
+      if(!this.headerRead){if(joined.length<10){this.bytes=joined;return;}this.headerRead=true;if(joined[0]===73&&joined[1]===68&&joined[2]===51){this.tagBytes=10+((joined[6]&127)<<21)+((joined[7]&127)<<14)+((joined[8]&127)<<7)+(joined[9]&127);if(joined[5]&16)this.tagBytes+=10;if(this.tagBytes>8388608)throw Error('Tag MP3 troppo grande');}}
+      if(this.tagBytes){at=Math.min(this.tagBytes,joined.length);this.tagBytes-=at;}
+      while(at+4<=joined.length){
+        const a=joined[at],b=joined[at+1],c=joined[at+2],version=(b>>3)&3,layer=(b>>1)&3,bitrateIndex=c>>4,rateIndex=(c>>2)&3;
+        if(a!==255||(b&224)!==224||version===1||layer!==1||bitrateIndex===0||bitrateIndex===15||rateIndex===3){at++;continue;}
+        const rate=[44100,48000,32000][rateIndex]/(version===3?1:version===2?2:4),kbps=(version===3?[0,32,40,48,56,64,80,96,112,128,160,192,224,256,320]:[0,8,16,24,32,40,48,56,64,80,96,112,128,144,160])[bitrateIndex];
+        const size=Math.floor((version===3?144000:72000)*kbps/rate)+((c>>1)&1);
+        if(at+size>joined.length)break;
+        this.frames.push({bytes:joined.slice(at,at+size),seconds:(version===3?1152:576)/rate});at+=size;
+        if(this.frames.length>=48){
+          const batch=this.overlap.concat(this.frames),skip=this.overlap.reduce((n,f)=>n+f.seconds,0),payload=new Uint8Array(batch.reduce((n,f)=>n+f.bytes.length,0));let offset=0;for(const f of batch){payload.set(f.bytes,offset);offset+=f.bytes.length;}
+          this.queue.push({payload,skip,id:this.id});this.overlap=this.frames.slice(-10);this.frames=[];
+          if(this.queue.length>4)throw Error('Decoder analisi in ritardo');
+        }
+      }
+      this.bytes=joined.slice(at);if(this.bytes.length>262144)throw Error('Formato LIVE non decodificabile');this.decodeNext();
+    }catch(error){console.warn('Analisi MP3:',error);this.failed=true;this.stop();}
+  }
+  decodeNext(){
+    if(this.decoding||!this.id||!this.queue.length)return;
+    const batch=this.queue.shift();this.decoding=true;
+    this.context.decodeAudioData(batch.payload.buffer.slice(0)).then(buffer=>{
+      if(batch.id!==this.id)return;
+      const duration=buffer.duration-batch.skip;if(duration<=0)return;
+      const source=this.context.createBufferSource();source.buffer=buffer;source.connect(this.main);source.connect(this.split);
+      const at=Math.max(this.context.currentTime+.08,this.nextAt);if(at-this.context.currentTime>4)throw Error('Coda analisi troppo lunga');
+      this.sources.add(source);source.onended=()=>{source.disconnect();this.sources.delete(source);};source.start(at,batch.skip,duration);this.nextAt=at+duration;this.readyUntil=this.nextAt;
+    }).catch(error=>{console.warn('Decoder MP3 Safari:',error);if(batch.id===this.id){this.failed=true;this.stop();}}).finally(()=>{this.decoding=false;this.decodeNext();});
+  }
+}

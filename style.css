@@ -561,3 +561,24 @@ html.is-ios body.streaming:not(.explore-theme):not(.show-compilations) #playlist
 html.is-ios body.streaming.playlist-open:not(.explore-theme):not(.show-compilations) #playlist-panel:not([hidden]){display:flex!important;min-height:180px;max-width:100%;overflow:hidden}
 html.is-ios body.streaming.playlist-open #tracks{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
 html.is-ios #splash-screen{display:block;object-fit:contain;background:transparent}
+
+/* Keep the playlist shortcut beside +, including compact LIVE controls. */
+body:not(.show-compilations):not(.explore-theme) .transport{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;align-items:center;justify-content:center;gap:4px;min-width:0}
+body:not(.show-compilations):not(.explore-theme) .transport>button:not([hidden]){flex:0 1 46px;min-width:0;max-width:46px}
+body:not(.show-compilations):not(.explore-theme) .transport>#playlist-toggle{order:10;touch-action:manipulation;pointer-events:auto!important}
+body:not(.show-compilations):not(.explore-theme) .transport>#playlist-current{order:9}
+html.is-ios body.playlist-open:not(.explore-theme):not(.show-compilations) #playlist-panel:not([hidden]){position:fixed!important;top:var(--playlist-top,90px)!important;bottom:var(--playlist-bottom,130px)!important;left:8px!important;right:8px!important;width:auto!important;height:auto!important;min-height:0!important;max-height:none!important;margin:0!important;z-index:120!important;background:rgba(8,16,29,.98);display:flex!important;flex-direction:column;pointer-events:auto!important}
+html.is-ios body.playlist-open:not(.explore-theme):not(.show-compilations) .artwork-slot{position:relative;z-index:110}
+html.is-ios body.playlist-open #playlist-panel #tracks{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y}
+
+/* No wrapping: playlist stays adjacent to the current-track + shortcut. */
+body:not(.show-compilations):not(.explore-theme) .transport{white-space:nowrap;overflow-x:auto;overflow-y:hidden}
+html.is-ios #playlist-panel[aria-hidden="false"]{isolation:isolate}
+
+/* Embedded raster logo: no app-relative image URL is needed by these iOS views. */
+.ios-header-logo{display:none}
+html.is-ios main>nav>.logo-stage>.ios-header-logo{display:block;width:100%;height:auto;max-height:46px;object-fit:contain;animation:none;filter:none}
+html.is-ios main>nav>.logo-stage>.logo-cube{display:none!important}
+@media(min-width:700px){html.is-ios body:not(.streaming) #visual-panel{width:min(64vw,460px);height:min(64vw,460px);max-width:min(64vw,460px);margin:0 auto}}
+body.streaming:not(.explore-theme):not(.show-compilations) .transport{display:flex!important;flex-wrap:nowrap!important}
+body.streaming:not(.explore-theme):not(.show-compilations) #playlist-toggle{flex-shrink:1;align-self:center;white-space:nowrap}

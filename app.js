@@ -22,7 +22,7 @@ function updateLayout(){
   if(portrait){
     details.style.height='';
     // v0.1.28 geometry: square centered horizontally at the top of the deck.
-    const boxSize=IS_IOS_APP&&mode==='local'?Math.max(1,Math.min(window.innerWidth*.82,310,available-details.offsetHeight-12)):isOnlinePlayback()?Math.max(120,Math.min(window.innerWidth*.76,available-details.offsetHeight-8)):Math.max(originalVisual?1:200,Math.min(window.innerWidth*.90,height-260));
+    const boxSize=IS_IOS_APP&&mode==='local'?Math.max(1,Math.min(window.innerWidth*(innerWidth>=700?.64:.82),innerWidth>=700?460:310,available-details.offsetHeight-12)):isOnlinePlayback()?Math.max(120,Math.min(window.innerWidth*.76,available-details.offsetHeight-8)):Math.max(originalVisual?1:200,Math.min(window.innerWidth*.90,height-260));
     const artworkHeight=panel.hidden?boxSize:Math.max(220,available-details.offsetHeight-6);
     slot.style.height=artworkHeight+'px';slot.style.width='100%';
     slot.style.flex=panel.hidden?'0 0 '+boxSize+'px':'1 1 auto';
@@ -37,7 +37,7 @@ function updateLayout(){
     panel.style.height=available+'px';const size=Math.max(1,Math.min(slot.clientWidth,originalVisual?(mode==='stream'?Math.min(deck.clientHeight,height-70):height-70):available));
     visual.style.width=size+'px';visual.style.height=size+'px';
   }
-  if(IS_IOS_APP&&mode==='local'&&panel.hidden){const size=Math.max(1,Math.min(parseFloat(visual.style.width)||310,innerWidth*.82,310));visual.style.width=size+'px';visual.style.height=size+'px';slot.style.width=portrait?size+'px':slot.style.width;}
+  if(IS_IOS_APP&&mode==='local'&&panel.hidden){const size=Math.max(1,Math.min(parseFloat(visual.style.width)||460,innerWidth*(innerWidth>=700?.64:.82),innerWidth>=700?460:310,portrait?available-details.offsetHeight-12:available));visual.style.width=size+'px';visual.style.height=size+'px';slot.style.width=portrait?size+'px':slot.style.width;}
   if(IS_IOS_APP&&isLiveMode()&&panel.hidden){const size=Math.max(1,Math.min(innerWidth*(innerWidth>=700?.56:.74),innerWidth>=700?420:250,innerHeight*(innerWidth>=700?.46:.34),available-details.offsetHeight-8));visual.style.width=size+'px';visual.style.height=size+'px';slot.style.height=size+'px';if(portrait)slot.style.flex='0 0 '+size+'px';}
   if(typeof audioVisualizer!=='undefined')audioVisualizer.resize();
 }
@@ -370,7 +370,7 @@ let liveStreamNeedsReset=false;
 let androidStream = null;
 function prepareLiveStream(){if(!androidStream&&IS_ANDROID_APP&&window.DMRecasterStream&&window.MediaSource&&MediaSource.isTypeSupported('audio/mpeg'))androidStream=new DMRecasterStream(audio,recasterPath('audio'),()=>reconnect());if(androidStream)androidStream.address=recasterPath('audio');}
 const coverCache = new Map();
-const DEFAULT_COVER = IS_IOS_APP?'assets/dm-logo.png':'assets/cover.jpg';
+const DEFAULT_COVER = IS_IOS_APP?$('splash-screen').getAttribute('src'):'assets/cover.jpg';
 if(IS_IOS_APP){$('cover').src=DEFAULT_COVER;$('cover').alt='DM Dance Music';}
 const METADATA_APP_NAME = 'DM Audio Player by RobDJ';
 const SINGLE_COVER_VERSION = 2;
@@ -899,6 +899,7 @@ function previousTrack() {
   load(index - 1, true, false);
 }
 async function play() {
+  if(IS_IOS_APP)audio.crossOrigin='anonymous';
   audioVisualizer.allowPlayback();audio.autoplay=false;audio.muted=false;audio.volume=1;
   if(mode==='local'&&tracks[index]&&!audio.getAttribute('src'))audio.src=tracks[index].url;
   if(window.DMEnhancements?.nativeActive){DMEnhancements.nativeCommand('play');return;}
@@ -911,6 +912,7 @@ async function play() {
   if(isOnlinePlayback()&&(!audio.getAttribute('src')||audio.error)){try{audio.preload='auto';audio.src=onlineAudioUrl(onlineCurrent.url);}catch(e){status(e.message);return;}}
   if(isLiveMode()){
     // Same native transport and startup order as v0.1.66: no direct LAN fetch or pre-buffer wait.
+    if(IS_IOS_APP){audio.crossOrigin='anonymous';audioVisualizer.liveAnalysisUrl=new URL('/',normalizeLiveBaseUrl(recasterBase)).href;}
     prepareLiveStream();streamWanted=true;audio.preload='auto';
     if(liveStreamNeedsReset||!audio.getAttribute('src')||audio.error||audio.ended){
       liveStreamNeedsReset=false;
@@ -1005,7 +1007,7 @@ async function metadata(token,generation=liveMetadataGeneration,force=false) {
     if(!m||typeof m!=='object'||Array.isArray(m))throw Error('Metadati LIVE non validi');
     if(!current())return;
     updateLiveTrackTiming(m);
-    if(IS_IOS_APP)audioVisualizer.liveBpm=Number(String(m.bpm||'').replace(',','.'))||0;
+    if(IS_IOS_APP)audioVisualizer.liveAnalysisUrl=new URL('/',normalizeLiveBaseUrl(base)).href;
     const signature = JSON.stringify([m.title,m.artist,m.author,m.album,m.genre,m.year,m.bpm,m.artwork,m.broadcastName,liveTrackTiming.key,liveTrackTiming.duration]);
     if (force || signature !== streamSignature || !document.body.classList.contains('live-ready')) {
       streamSignature = signature;
@@ -1149,7 +1151,7 @@ $('playback-mode').onclick = () => {
   status(shuffle ? 'Riproduzione casuale' : 'Riproduzione continua');
 };
 $('playlist-toggle').onclick = () => {
-  if(IS_IOS_APP&&isLiveMode()){libraryView='playlist';libraryGroup=null;render();}
+  if(IS_IOS_APP&&(mode==='local'||isLiveMode())){libraryView='playlist';libraryGroup=null;render();}
   if(isOnlinePlayback()){leaveOnlinePlayer();onlineShowingSaved=true;setOnlineCategoryTitle('Playlist Online');$('online-message').textContent='Playlist Online';renderOnlineList(onlinePlaylist.slice());return;}
   const panel = $('playlist-panel'), button = $('playlist-toggle'),visualPanel=$('visual-panel');
   panel.hidden = !panel.hidden;
@@ -1160,6 +1162,11 @@ $('playlist-toggle').onclick = () => {
   updateLayout();
   audioVisualizer.resize();if(!panel.hidden)window.DMEnhancements?.scrollCurrent?.($('tracks'));
   button.setAttribute('aria-expanded', String(!panel.hidden));
+  if(IS_IOS_APP){
+    panel.setAttribute('role','region');
+    panel.setAttribute('aria-hidden',String(panel.hidden));
+    if(!panel.hidden){const top=Math.max(0,document.querySelector('.deck').getBoundingClientRect().top),controls=document.querySelector('.transport').getBoundingClientRect();panel.style.setProperty('--playlist-top',top+'px');panel.style.setProperty('--playlist-bottom',Math.max(12,innerHeight-controls.top+6)+'px');}
+  }
   const label = panel.hidden ? 'Mostra playlist' : 'Nascondi playlist';
   button.setAttribute('aria-label', label); button.title = label;
 };
