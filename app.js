@@ -1,6 +1,7 @@
 const $ = id => document.getElementById(id), audio = $('audio');
 const IS_ANDROID_APP = document.documentElement.dataset.platform === 'android';
 const IS_IOS_APP = window.Capacitor?.getPlatform?.() === 'ios' || document.documentElement.dataset.platform === 'ios';
+if(IS_IOS_APP)setTimeout(()=>{try{window.dmDismissIOSIntro?.();}catch(err){console.error(err);}},1800);
 function updateLayout(){
   const main=document.querySelector('main'),nav=main.querySelector('nav'),player=document.querySelector('.player'),deck=document.querySelector('.deck'),slot=document.querySelector('.artwork-slot'),panel=$('playlist-panel'),visual=$('visual-panel'),details=document.querySelector('.details');
   const height=window.innerHeight;
@@ -70,7 +71,7 @@ function recasterPath(kind){if(IS_IOS_APP)return new URL(({audio:'',metadata:'me
 function isLiveMode(){return mode==='stream'&&streamingSection==='live';}
 function isOnlinePlayback(){return mode==='stream'&&streamingSection==='explore'&&!!onlineCurrent;}
 audio.crossOrigin = 'anonymous';
-const audioVisualizer = new DMAudioVisualizer(audio, $('visual-panel'), $('audio-visual'), $('visual-label'));
+const audioVisualizer = (()=>{try{return new DMAudioVisualizer(audio,$('visual-panel'),$('audio-visual'),$('visual-label'));}catch(err){console.error('Inizializzazione visualizzatore',err);if(!IS_IOS_APP)throw err;return {mode:0,unavailable:true,resize(){},updateMode(){},allowPlayback(){},silenceOutput(){},suspendProcessing(){},refresh(){},syncPlaybackFrame(){},liquidEnergy(){return 0;},prepare(){return Promise.resolve();}};}})();
 const portraitMedia = window.matchMedia('(orientation: portrait)');
 function portraitChanged(event) {
   if (IS_ANDROID_APP && event.matches) {audioVisualizer.mode = 0;audioVisualizer.updateMode();}
@@ -1273,7 +1274,7 @@ function restoreNativeLibrary() {
 
 window.dmLibraryChanged=message=>{restoreNativeLibrary();status(message || '');};
 if(IS_ANDROID_APP){restoreNativeLibrary();window.AndroidMedia?.scanMusic?.();}
-if(IS_IOS_APP)DMIOS.library().then(saved=>{for(const track of saved){if(tracks.some(t=>t.file.name===track.file.name&&t.file.size===track.file.size))continue;track.title=cleanTitle(track.title)||filenameInfo(track.file.name).title;track.url=URL.createObjectURL(track.file);tracks.push(track);}if(index<0&&tracks.length)restoreLastTrack();render();}).catch(()=>status('Importa i brani da File per creare la libreria'));
+if(IS_IOS_APP)try{Promise.resolve(window.DMIOS?.library?.()||[]).then(saved=>{for(const track of saved){if(tracks.some(t=>t.file.name===track.file.name&&t.file.size===track.file.size))continue;track.title=cleanTitle(track.title)||filenameInfo(track.file.name).title;track.url=URL.createObjectURL(track.file);tracks.push(track);}if(index<0&&tracks.length)restoreLastTrack();render();}).catch(err=>{console.error(err);status('Importa i brani da File per creare la libreria');});}catch(err){console.error('Ripristino libreria iOS',err);}
 
 const intro=document.getElementById('intro');
 const versionBadge=document.getElementById('app-version');
@@ -1409,7 +1410,7 @@ function initializeWaveformSeekbar(){
   }
   document.addEventListener('visibilitychange',wakeLiquid);window.addEventListener('dm:app-resumed',wakeLiquid);window.addEventListener('focus',wakeLiquid);window.addEventListener('pageshow',wakeLiquid);window.addEventListener('blur',()=>finish(undefined,true));window.addEventListener('resize',()=>{resizePending=true;schedule();});schedule();
 }
-initializeWaveformSeekbar();
+try{initializeWaveformSeekbar();}catch(err){console.error('Inizializzazione barra del tempo',err);if(!IS_IOS_APP)throw err;}
 
 for(const event of ['play','playing','pause','ended','emptied'])audio.addEventListener(event,updateOnlinePreviewButtons);
 
