@@ -3,50 +3,86 @@ name: Build iOS IPA
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-ios:
-    runs-on: macos-15
+    runs-on: macos-latest
+    timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      - name: Node.js
+        uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
+          cache: npm
 
-      - name: Install dependencies and sync iOS
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check JavaScript
+        run: npm run check
+
+      - name: Build iOS web assets
+        run: npm run build:ios
+
+      - name: Sync Capacitor iOS (Swift Package Manager)
         run: |
-          npm install
-          mkdir -p www-ios
-          cp -R index.html style.css app.js audio-visualizer.js online-catalog.js www-ios/ 2>/dev/null || true
+          npx cap copy ios
           npx cap sync ios
 
-
-      - name: Build unsigned iOS archive
+      - name: Verify synchronized web assets
+        shell: bash
         run: |
-          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/App/App.xcodeproj/project.pbxproj
-          /usr/libexec/PlistBuddy -c "Delete :MinimumOSVersion" ios/App/App/Info.plist 2>/dev/null || true
-          /usr/libexec/PlistBuddy -c "Add :MinimumOSVersion string 15.0" ios/App/App/Info.plist 
+          set -euo pipefail
+          for file in app.js style.css audio-visualizer.js online-catalog.js player-enhancements.js recaster-stream.js; do
+            cmp "$file" "ios/App/App/public/$file"
+          done
+          cmp www-ios/index.html ios/App/App/public/index.html
+
+      - name: Build unsigned device archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          version="$(node -p "require('./package.json').version")"
           xcodebuild \
             -project ios/App/App.xcodeproj \
             -scheme App \
             -configuration Release \
-            -sdk iphoneos \
-            -archivePath "$RUNNER_TEMP/App.xcarchive" \
-                      IPHONEOS_DEPLOYMENT_TARGET=15.0 \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/ios \
+            -archivePath build/DMPlayer.xcarchive \
+            archive \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            archive
+            CODE_SIGN_IDENTITY='' \
+            DEVELOPMENT_TEAM='' \
+            MARKETING_VERSION="$version" \
+            CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}"
 
-      - name: Package IPA
+      - name: Package IPA for signing with Sideloadly or AltStore
+        shell: bash
         run: |
-          mkdir -p "$RUNNER_TEMP/Payload"
-          cp -R "$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app" "$RUNNER_TEMP/Payload/"
-          cd "$RUNNER_TEMP"
-          zip -qry "$GITHUB_WORKSPACE/DM-Player-Audio-by-RobDJ-ios.ipa" Payload
+          set -euo pipefail
+          app=build/DMPlayer.xcarchive/Products/Applications/App.app
+          test -d "$app"
+          test -f "$app/Info.plist"
+          mkdir -p build/ipa/Payload
+          cp -R "$app" build/ipa/Payload/App.app
+          cd build/ipa
+          /usr/bin/zip -qry DM-Player-Audio-by-RobDJ-ios.ipa Payload
+          shasum -a 256 DM-Player-Audio-by-RobDJ-ios.ipa > DM-Player-Audio-by-RobDJ-ios.ipa.sha256
 
-      - name: Upload IPA artifact
+      - name: Downloadable IPA
         uses: actions/upload-artifact@v4
         with:
-          name: DM-Player-Audio-by-RobDJ-ios-ipa
-          path: DM-Player-Audio-by-RobDJ-ios.ipa
+          name: DM-Player-Audio-by-RobDJ-ios
+          path: |
+            build/ipa/DM-Player-Audio-by-RobDJ-ios.ipa
+            build/ipa/DM-Player-Audio-by-RobDJ-ios.ipa.sha256
+          if-no-files-found: error
+          retention-days: 30
