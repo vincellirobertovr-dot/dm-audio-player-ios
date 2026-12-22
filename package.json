@@ -1,0 +1,25 @@
+{
+  "name": "dm-nexus-mobile",
+  "version": "0.1.81",
+  "private": true,
+  "scripts": {
+    "start": "node server.cjs",
+    "check": "node --check server.cjs && node --check app.js && node --check online-cover.cjs && node --check audio-visualizer.js && node --check recaster-stream.js && node --check online-catalog.js && node --check youtube-catalog.cjs && node --check public-network.cjs && node --check webview-compat.js && node --check player-enhancements.js && node --check ios-runtime.js && node --check scripts/prepare-ios.cjs && node --check scripts/prepare-auto-catalog.cjs",
+    "build": "esbuild metadata-reader.mjs --bundle --platform=browser --format=iife --global-name=DMMetadata --outfile=metadata-reader.js --minify --target=es2022 --legal-comments=eof",
+    "test": "node --test metadata.test.mjs",
+    "test:browser": "playwright test",
+    "build:ios": "npm run build && node scripts/prepare-ios.cjs",
+    "sync:ios": "npm run build:ios && cap sync ios",
+    "open:ios": "cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "8.7.1",
+    "@capacitor/ios": "8.7.1",
+    "esbuild": "^0.28.2",
+    "music-metadata": "^13.1.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.7.1",
+    "@playwright/test": "^1.65.2"
+  }
+}

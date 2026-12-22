@@ -1,0 +1,16 @@
+{
+  "appId": "it.robdj.dmplayer.ios",
+  "appName": "DM Audio Player",
+  "webDir": "www-ios",
+  "ios": {
+    "path": "ios",
+    "scheme": "App",
+    "backgroundColor": "#090e18",
+    "contentInset": "never",
+    "webContentsDebuggingEnabled": true,
+    "preferredContentMode": "mobile"
+  },
+  "plugins": {
+    "CapacitorHttp": { "enabled": false }
+  }
+}
