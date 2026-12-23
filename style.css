@@ -582,3 +582,36 @@ html.is-ios main>nav>.logo-stage>.logo-cube{display:none!important}
 @media(min-width:700px){html.is-ios body:not(.streaming) #visual-panel{width:min(64vw,460px);height:min(64vw,460px);max-width:min(64vw,460px);margin:0 auto}}
 body.streaming:not(.explore-theme):not(.show-compilations) .transport{display:flex!important;flex-wrap:nowrap!important}
 body.streaming:not(.explore-theme):not(.show-compilations) #playlist-toggle{flex-shrink:1;align-self:center;white-space:nowrap}
+/* 1. Ripristina il vero Cubo 3D rotante sullo Splash Screen anche su iOS */
+html.is-ios #intro > .logo-stage {
+  display: flex !important;
+}
+html.is-ios #intro > .ios-intro-logo {
+  display: none !important;
+}
+
+/* 2. Impedisce a #visual-panel di sparire o schiacciarsi in orizzontale e al ritorno in verticale */
+html.is-ios .artwork-slot,
+html.is-ios #visual-panel {
+  display: flex !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  min-width: 155px !important;
+  min-height: 155px !important;
+  flex-shrink: 0 !important;
+}
+
+@media (orientation: landscape) and (max-height: 520px) {
+  html.is-ios .artwork-slot,
+  html.is-ios #visual-panel {
+    width: min(46vh, 210px) !important;
+    height: min(46vh, 210px) !important;
+    min-width: 145px !important;
+    min-height: 145px !important;
+  }
+
+  html.is-ios .transport {
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), 8px) !important;
+    margin-bottom: 4px !important;
+  }
+}
