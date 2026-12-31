@@ -123,8 +123,49 @@ function onlineAudioUrl(url){
   if(typeof window.AndroidMedia?.proxyAudioUrl!=='function')throw Error('Proxy audio nativo non disponibile');
   const proxy=AndroidMedia.proxyAudioUrl(url);if(!proxy)throw Error('Impossibile avviare il proxy audio locale');return proxy;
 }
+// iOS only: public HTTPS wrapper supplies the Referer required by YouTube.
+const IOS_YOUTUBE_BRIDGE='https://vincellirobertovr-dot.github.io/dm-audio-player-ios/youtube-player.html';
+let iosYouTubeBridge=null;
+function closeIOSYouTubeBridge(){
+  if(!iosYouTubeBridge)return;
+  clearTimeout(iosYouTubeBridge.timer);iosYouTubeBridge.frame.remove();iosYouTubeBridge=null;
+}
+function sendIOSYouTubeCommand(command,values={}){
+  const session=iosYouTubeBridge;if(!session||!session.ready)return false;
+  session.frame.contentWindow?.postMessage({type:'dm-youtube-command',channel:session.channel,command,...values},new URL(IOS_YOUTUBE_BRIDGE).origin);return true;
+}
+function openIOSYouTubeBridge(video){
+  closeIOSYouTubeBridge();
+  window.webkit?.messageHandlers?.dmYouTubePlayer?.postMessage({action:'close'});
+  const frame=document.createElement('iframe'),channel=crypto.randomUUID();
+  const session={frame,channel,videoId:video.id,ready:false,timer:null};iosYouTubeBridge=session;
+  frame.title=video.title;frame.allow='accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen';
+  frame.allowFullscreen=true;frame.referrerPolicy='strict-origin-when-cross-origin';
+  function fallback(){
+    if(iosYouTubeBridge!==session||youtubeVideoId!==video.id)return;
+    clearTimeout(session.timer);frame.remove();iosYouTubeBridge=null;
+    if(window.webkit?.messageHandlers?.dmYouTubePlayer){requestAnimationFrame(syncYouTubePlayer);}
+    else{const direct=document.createElement('iframe');direct.title=video.title;direct.allow=frame.allow;direct.allowFullscreen=true;direct.referrerPolicy=frame.referrerPolicy;direct.src='https://www.youtube-nocookie.com/embed/'+video.id+'?autoplay=1&playsinline=1&controls=1';$('youtube-container').appendChild(direct);}
+    if(!navigator.onLine)status('YouTube richiede una connessione Internet');
+  }
+  session.fallback=fallback;frame.onerror=fallback;
+  frame.src=IOS_YOUTUBE_BRIDGE+'?'+new URLSearchParams({v:video.id,channel,build:document.querySelector('meta[name="app-version"]')?.content||''});
+  $('youtube-container').appendChild(frame);
+  session.timer=setTimeout(fallback,12000);
+  if(!navigator.onLine)fallback();
+}
+window.addEventListener('message',event=>{
+  const session=iosYouTubeBridge,data=event.data;
+  if(!IS_IOS_APP||!session||event.origin!==new URL(IOS_YOUTUBE_BRIDGE).origin||event.source!==session.frame.contentWindow||data?.type!=='dm-youtube-event'||data.channel!==session.channel||data.videoId!==session.videoId)return;
+  if(data.event==='bridgeReady'){clearTimeout(session.timer);session.timer=setTimeout(session.fallback,20000);}
+  else if(data.event==='onReady'){clearTimeout(session.timer);session.ready=true;}
+  else if(data.event==='onStateChange'){session.frame.dataset.youtubeState=String(data.state);}
+  else if(data.event==='onError'){if(data.code===153||data.code===-1)session.fallback();else status('YouTube · errore '+data.code);}
+});
+
 function closeCompilationPlayer(){
   youtubeSelection++;
+  if(IS_IOS_APP)closeIOSYouTubeBridge();
   youtubeVideoId='';if(IS_IOS_APP)window.webkit?.messageHandlers?.dmYouTubePlayer?.postMessage({action:'close'});try{window.AndroidMedia?.closeYouTubePlayer?.();}catch{}
   $('youtube-container').replaceChildren();$('youtube-panel').hidden=true;$('compilation-grid').hidden=false;
   $('youtube-strip').replaceChildren();document.body.classList.remove('youtube-playing');updateLayout();
@@ -132,7 +173,7 @@ function closeCompilationPlayer(){
 function updateLiveIndicator(connected=false){$('stream-live').classList.toggle('is-live-connected',connected&&mode==='stream'&&streamingSection==='live'&&!audio.paused);}
 window.dmCloseYouTube=closeCompilationPlayer;
 function syncYouTubePlayer(){
-  if(!youtubeVideoId||mode!=='stream'||streamingSection!=='compilations')return;
+  if(!youtubeVideoId||mode!=='stream'||streamingSection!=='compilations'||(IS_IOS_APP&&iosYouTubeBridge))return;
   const ios=IS_IOS_APP&&window.webkit?.messageHandlers?.dmYouTubePlayer;
   if(!ios&&(!IS_ANDROID_APP||typeof window.AndroidMedia?.youtubePlayer!=='function'))return;
   const r=$('youtube-container').getBoundingClientRect();if(r.width<1||r.height<1)return;
@@ -166,7 +207,8 @@ function openCompilation(video){
   pausePreviousAudioForYouTube();try{window.AndroidMedia?.closeYouTubePlayer?.();}catch{}$('youtube-container').replaceChildren();youtubeVideoId=video.id;$('compilation-grid').hidden=true;$('youtube-panel').hidden=false;$('youtube-title').textContent=video.title;document.body.classList.add('youtube-playing');
   for(const tile of $('youtube-strip').children){const active=tile.dataset.videoId===video.id;tile.classList.toggle('is-active',active);tile.setAttribute('aria-pressed',String(active));}
   $('youtube-external').href='https://www.youtube.com/watch?v='+video.id;
-  if(IS_ANDROID_APP||(IS_IOS_APP&&window.webkit?.messageHandlers?.dmYouTubePlayer)){requestAnimationFrame(syncYouTubePlayer);}
+  if(IS_IOS_APP){openIOSYouTubeBridge(video);}
+  else if(IS_ANDROID_APP){requestAnimationFrame(syncYouTubePlayer);}
   else{
     const frame=document.createElement('iframe');frame.title=video.title;frame.allow='accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen';frame.allowFullscreen=true;frame.referrerPolicy='strict-origin-when-cross-origin';
     frame.src='https://www.youtube-nocookie.com/embed/'+video.id+'?autoplay=1&playsinline=1&enablejsapi=1&rel=0&origin='+encodeURIComponent(location.origin);$('youtube-container').appendChild(frame);
@@ -983,7 +1025,7 @@ function silenceAllPlayback(){
   if(androidStream)androidStream.stop();
   window.DMEnhancements?.releaseNativePlayback?.();
   if(!window.DMEnhancements?.syncing)window.AndroidMedia?.nativePlaybackCommand?.('stop',0);
-  if(IS_IOS_APP)window.webkit?.messageHandlers?.dmYouTubePlayer?.postMessage({action:'close'});window.AndroidMedia?.closeYouTubePlayer?.();window.AndroidMedia?.closeYouTubeBrowser?.();
+  if(IS_IOS_APP){closeIOSYouTubeBridge();window.webkit?.messageHandlers?.dmYouTubePlayer?.postMessage({action:'close'});}window.AndroidMedia?.closeYouTubePlayer?.();window.AndroidMedia?.closeYouTubeBrowser?.();
   playIcon(false);mediaState('stopped');
 }
 function stop() {
@@ -1328,6 +1370,14 @@ window.dmLibraryChanged=message=>{restoreNativeLibrary();status(message || '');}
 if(IS_ANDROID_APP){restoreNativeLibrary();window.AndroidMedia?.scanMusic?.();}
 if(IS_IOS_APP)try{Promise.resolve(window.DMIOS?.library?.()||[]).then(saved=>{for(const track of saved){if(isHiddenTrack(track))continue;if(tracks.some(t=>t.file.name===track.file.name&&t.file.size===track.file.size))continue;track.title=cleanTitle(track.title)||filenameInfo(track.file.name).title;track.url=URL.createObjectURL(track.file);tracks.push(track);}if(index<0&&tracks.length)restoreLastTrack();render();}).catch(err=>{console.error(err);status('Importa i brani da File per creare la libreria');});}catch(err){console.error('Ripristino libreria iOS',err);}
 
+function startIOSSplashCube(){
+  if(!IS_IOS_APP)return;
+  const intro=document.getElementById('intro'),cube=intro?.querySelector('.logo-cube');if(!cube)return;
+  const logo=document.getElementById('splash-screen')?.getAttribute('src');
+  if(logo)for(const face of cube.querySelectorAll('.face'))face.style.backgroundImage='url("'+logo+'")';
+  cube.classList.add('splash-rotating');cube.style.animationPlayState='running';cube.style.webkitAnimationPlayState='running';
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',startIOSSplashCube,{once:true});else startIOSSplashCube();
 const intro=document.getElementById('intro');
 const versionBadge=document.getElementById('app-version');
 if(versionBadge){const version=document.querySelector('meta[name="app-version"]')?.content;if(version)versionBadge.textContent='v'+version;}

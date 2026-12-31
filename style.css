@@ -590,3 +590,20 @@ body.streaming:not(.explore-theme):not(.show-compilations) #playlist-toggle{flex
 .artwork-slot li.has-hide-track>.track-remove,.artwork-slot .track-hide{width:36px;height:40px;min-height:40px;padding:8px;justify-content:center;flex-shrink:0}
 .artwork-slot .track-hide{border:1px solid #713045;border-radius:8px;background:#301522;color:#ff718f;touch-action:manipulation}
 .track-hide svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round}
+
+/* iOS splash: show the six-face cube instead of the previous static fallback. */
+html.is-ios #intro>.logo-stage{display:flex!important;align-items:center;justify-content:center;-webkit-perspective:600px;perspective:600px}
+html.is-ios #intro>.ios-intro-logo,html.is-ios #intro>#splash-screen{display:none!important}
+html.is-ios #intro .logo-cube{-webkit-transform-style:preserve-3d;transform-style:preserve-3d;will-change:transform;-webkit-animation:ios-splash-turn 3.2s linear infinite!important;animation:ios-splash-turn 3.2s linear infinite!important}
+html.is-ios #intro .face{-webkit-backface-visibility:hidden;backface-visibility:hidden;filter:none}
+html.is-ios #intro .front{-webkit-transform:translateZ(var(--cube-depth));transform:translateZ(var(--cube-depth))}
+html.is-ios #intro .back{-webkit-transform:rotateY(180deg) translateZ(var(--cube-depth));transform:rotateY(180deg) translateZ(var(--cube-depth))}
+html.is-ios #intro .right{-webkit-transform:rotateY(90deg) translateZ(var(--cube-depth));transform:rotateY(90deg) translateZ(var(--cube-depth))}
+html.is-ios #intro .left{-webkit-transform:rotateY(-90deg) translateZ(var(--cube-depth));transform:rotateY(-90deg) translateZ(var(--cube-depth))}
+html.is-ios #intro .top{-webkit-transform:rotateX(90deg) translateZ(var(--cube-depth));transform:rotateX(90deg) translateZ(var(--cube-depth))}
+html.is-ios #intro .bottom{-webkit-transform:rotateX(-90deg) translateZ(var(--cube-depth));transform:rotateX(-90deg) translateZ(var(--cube-depth))}
+@-webkit-keyframes ios-splash-turn{from{-webkit-transform:rotateX(-22deg) rotateY(0deg)}to{-webkit-transform:rotateX(338deg) rotateY(720deg)}}
+@keyframes ios-splash-turn{from{transform:rotateX(-22deg) rotateY(0deg)}to{transform:rotateX(338deg) rotateY(720deg)}}
+@media(prefers-reduced-motion:reduce){html.is-ios #intro .logo-cube{-webkit-animation-duration:12s!important;animation-duration:12s!important}}
+
+#intro .splash-version{position:absolute;bottom:max(28px,env(safe-area-inset-bottom));right:20px;font-size:12px;color:#a6cfee;letter-spacing:.08em}
