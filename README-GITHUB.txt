@@ -1,4 +1,4 @@
-DM Audio Player 0.1.99 - progetto GitHub
+DM Audio Player 0.1.96 - progetto GitHub
 
 Estrai tutto lo ZIP in una cartella. I file package.json, package-lock.json e la cartella .github devono essere nella radice del repository GitHub (non in una sottocartella aggiuntiva).
 
