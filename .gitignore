@@ -12,3 +12,18 @@ android/emulator-*.log
 www-ios/
 *.ipa
 *.xcarchive/
+
+# GitHub package: local data and signing material
+backups/
+backup/
+build/
+.env
+.env.*
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.mobileprovision
+local.properties
