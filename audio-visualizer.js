@@ -14,8 +14,6 @@ class DMAudioVisualizer {
     this.samples = [new Float32Array(2048), new Float32Array(2048)];
     this.frequency = new Uint8Array(1024);
     this.liquidBass=0;this.liquidFrequency=new Uint8Array(1024);
-    this.peakValues=new Float32Array(40);this.spectrumHoldUntil=new Float64Array(40);this.spectrumFall=new Float32Array(40);
-    this.peakHoldL=0;this.peakHoldR=0;this.stereoHoldUntil=[0,0];this.stereoFall=[0,0];this.peakFrameAt=0;this.peakDelta=0;
     this.coverImage=panel.querySelector('img');this.coverPulse=0;
     this.reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
     this.manuallySuspended=false;
@@ -78,7 +76,6 @@ class DMAudioVisualizer {
     this.refresh();
   }
   syncPlaybackFrame(){
-    if(this.nativeState){this.refresh();return;}
     if(this.outputBlocked||document.hidden||this.audio.paused||this.audio.ended)return;
     this.manuallySuspended=false;
     if(!this.context||['suspended','interrupted'].includes(this.context.state))this.prepare().then(()=>this.refresh()).catch(()=>{});
@@ -113,7 +110,7 @@ class DMAudioVisualizer {
     }
     if(changed||!this.raf)this.refresh();
   }
-  get active() {if(this.nativeState)return !!this.nativeState.playing;return !!this.context && this.context.state === 'running' &&
+  get active() {return !!this.context && this.context.state === 'running' &&
     !this.audio.paused && !this.audio.ended && this.audio.readyState >= 3;}
   refresh() {
     cancelAnimationFrame(this.raf); this.raf = 0;
@@ -124,35 +121,18 @@ class DMAudioVisualizer {
       this.levels.fill(0); this.peaks.fill(0); this.peakUntil.fill(0);
     }
     this.draw(performance.now());
-    if (this.active||this.hasPeakTail()) this.raf = requestAnimationFrame(t => this.frame(t));
+    if (this.active) this.raf = requestAnimationFrame(t => this.frame(t));
   }
   frame(now) {
     this.raf = 0;
-    if (document.hidden || this.panel.hidden || (!this.active&&!this.hasPeakTail())) {this.refresh(); return;}
+    if (document.hidden || this.panel.hidden || !this.active) {this.refresh(); return;}
     const fps=[0,2,3].includes(this.mode)?60:30;
     if (now - this.lastFrame >= 1000 / fps - 1) {this.draw(now); this.lastFrame = now;}
     this.raf = requestAnimationFrame(t => this.frame(t));
   }
-  setNativePlayback(state){
-    this.nativeState=state||null;
-    if(state){const frame=state.visualizer;if(frame&&frame.status==='capturing'&&Date.now()-frame.capturedAt<800){
-      if(frame.sequence!==this.nativeSequence){this.nativeSequence=frame.sequence;
-        try{const frequency=atob(frame.frequency||''),wave=atob(frame.waveform||'');for(let i=0;i<this.frequency.length;i++)this.frequency[i]=frequency.length?frequency.charCodeAt(Math.min(frequency.length-1,Math.floor(i*frequency.length/this.frequency.length))):0;
-          for(let i=0;i<this.samples[0].length;i++){const value=wave.length?(wave.charCodeAt(Math.min(wave.length-1,Math.floor(i*wave.length/this.samples[0].length)))-128)/128:0;this.samples[0][i]=value;this.samples[1][i]=value;}
-        }catch(error){this.frequency.fill(0);this.samples.forEach(values=>values.fill(0));}
-      }
-    }else{this.frequency.fill(0);this.samples.forEach(values=>values.fill(0));}}
-    this.refresh();
-  }
   analyse(now) {
     if (document.hidden || !this.active) return;
     this.lastAnalysisAt=now;
-    if(this.nativeState){
-      const frame=this.nativeState.visualizer,valid=frame?.status==='capturing'&&Date.now()-frame.capturedAt<800,target=valid?Math.max(0,Math.min(1,(frame.rmsDb+60)/60)):0,peak=valid?Math.max(0,Math.min(1,(frame.peakDb+60)/60)):0;
-      if(!valid){this.frequency.fill(0);this.samples.forEach(values=>values.fill(0));}
-      for(let i=0;i<2;i++){this.levels[i]+=(target-this.levels[i])*(target>this.levels[i]?.65:.16);if(peak>=this.peaks[i]){this.peaks[i]=peak;this.peakUntil[i]=now+800;}else if(now>this.peakUntil[i])this.peaks[i]=Math.max(peak,this.peaks[i]-.015);}
-      this.panel.dataset.analysis=valid?'native-mono':frame?.status||'native-pending';return;
-    }
     this.analyser.getByteFrequencyData(this.frequency);
     const ios=window.Capacitor?.getPlatform?.()==='ios'||document.documentElement.dataset.platform==='ios',live=document.body.classList.contains('streaming')&&!document.body.classList.contains('explore-theme')&&!document.body.classList.contains('show-compilations');
     const silent=!this.frequency.some(value=>value>0);
@@ -183,7 +163,7 @@ class DMAudioVisualizer {
   liquidEnergy(now){
     if(document.hidden||!this.active){this.liquidBass=0;return 0;}
     // Observe the existing audio path only; the seekbar never creates a source.
-    if(this.nativeState)this.liquidFrequency.set(this.frequency);else{const analyser=this.panel.dataset.analysis==='native-mp3-samples'&&this.liveReader?.ready?this.liveReader.main:this.analyser;analyser.getByteFrequencyData(this.liquidFrequency);}
+    const analyser=this.panel.dataset.analysis==='native-mp3-samples'&&this.liveReader?.ready?this.liveReader.main:this.analyser;analyser.getByteFrequencyData(this.liquidFrequency);
     let bass=0;const count=Math.min(15,this.liquidFrequency.length);
     for(let i=0;i<count;i++)bass+=this.liquidFrequency[i];
     const target=Math.max(0,Math.min(1,bass/(count*255)));
@@ -208,19 +188,10 @@ class DMAudioVisualizer {
       this.line([[p, s * .14], [p, s * .86]], '#29425a44', .5);
       this.line([[s * .08, p], [s * .92, p]], '#29425a44', .5);}
   }
-  hasPeakTail(){return (this.mode===2&&this.peakValues.some(value=>value>.001))||([1,5,6].includes(this.mode)&&Math.max(this.peakHoldL,this.peakHoldR)>.001);}
-  updatePeakHold(now){
-    this.peakDelta=this.peakFrameAt?Math.min(.1,Math.max(0,(now-this.peakFrameAt)/1000)):1/60;this.peakFrameAt=now;
-    for(let i=0;i<2;i++){
-      const key=i?'peakHoldR':'peakHoldL',target=this.active?this.levels[i]:0;
-      if(target>0&&target>=this[key]){this[key]=target;this.stereoHoldUntil[i]=now+400;this.stereoFall[i]=0;}
-      else if(!this.active||now>this.stereoHoldUntil[i]){this.stereoFall[i]+=this.peakDelta*1.5;this[key]=Math.max(target,this[key]-this.stereoFall[i]*this.peakDelta);}
-    }
-  }
   draw(now) {
     if (document.hidden || !this.size) return;
     this.clubTheme=document.body.classList.contains('explore-theme');
-    this.analyse(now);this.updatePeakHold(now);
+    this.analyse(now);
     const id = DMAudioVisualizer.modes[this.mode][0];
     if(id==='cover'){this.coverSpectrum();return;}
     this.background();
@@ -234,7 +205,7 @@ class DMAudioVisualizer {
   }
   coverSpectrum() {
     const c=this.ctx,s=this.size;c.clearRect(0,0,s,s);
-    let bass=0;const rate=this.nativeState?.visualizer?.sampleRate||this.context?.sampleRate||44100;
+    let bass=0;const rate=this.context?.sampleRate||44100;
     const first=Math.max(1,Math.floor(40*2048/rate)),last=Math.max(first+1,Math.ceil(180*2048/rate));
     for(let i=first;i<=last;i++)bass+=this.frequency[i]||0;
     bass=this.active?bass/((last-first+1)*255):0;
@@ -244,12 +215,12 @@ class DMAudioVisualizer {
     this.panel.style.boxShadow='none';
     this.coverImage.style.transform='scale('+(this.reduceMotion.matches?1:1+this.coverPulse*.12)+')';
     const live=document.body.classList.contains('streaming')&&!document.body.classList.contains('explore-theme')&&!document.body.classList.contains('show-compilations');
-    if(!this.active)this.liveCoverPeaks=null;
+    if(!this.active||!live)this.liveCoverPeaks=null;
     if(!this.active)return;
     const count=48,width=s*.80/count,bottom=s*.90,height=s*.20;
     const now=performance.now();
-    if(!this.liveCoverPeaks)this.liveCoverPeaks={values:new Float32Array(count),until:new Float64Array(count),fall:new Float32Array(count),last:now};
-    const peaks=this.liveCoverPeaks,delta=peaks?Math.max(0,Math.min(.1,(now-peaks.last)/1000)):0;
+    if(live&&!this.liveCoverPeaks)this.liveCoverPeaks={values:new Float32Array(count),until:new Float64Array(count),last:now};
+    const peaks=live?this.liveCoverPeaks:null,delta=peaks?Math.max(0,Math.min(.1,(now-peaks.last)/1000)):0;
     if(peaks)peaks.last=now;
     const gradientKey=(live?'live':this.clubTheme?'club':'local')+':'+s;
     if(!this.coverGradient||this.coverGradientKey!==gradientKey){
@@ -267,17 +238,15 @@ class DMAudioVisualizer {
       c.fillStyle=gradient;c.globalAlpha=.28;c.fillRect(x-1,bottom-h-1,barWidth+2,h+2);
       c.globalAlpha=1;c.fillRect(x,bottom-h,barWidth,h);
       if(peaks){
-        if(level>0&&level>=peaks.values[i]){peaks.values[i]=level;peaks.until[i]=now+320;peaks.fall[i]=0;}
-        else if(now>peaks.until[i]){peaks.fall[i]+=delta*1.6;peaks.values[i]=Math.max(level,peaks.values[i]-delta*peaks.fall[i]);}
-        if(peaks.values[i]>.001){const y=bottom-Math.max(level,peaks.values[i])*height-6;c.save();c.globalAlpha=1;c.fillStyle='#ffffff';c.shadowBlur=8;c.shadowColor='rgba(255,255,255,0.85)';c.fillRect(x,y,barWidth,3);c.restore();}
+        if(level>=peaks.values[i]){peaks.values[i]=level;peaks.until[i]=now+1500;}
+        else if(now>peaks.until[i])peaks.values[i]=Math.max(level,peaks.values[i]-delta*.3);
+        if(peaks.values[i]>0){const y=bottom-peaks.values[i]*height-2;c.fillStyle='#c8ffe8';c.globalAlpha=.28;c.fillRect(x-1,y-1,barWidth+2,4);c.globalAlpha=1;c.fillRect(x,y,barWidth,2);}
       }
     }
     c.globalAlpha=1;
   }
   analog() {
     const s = this.size, c = this.ctx;
-    // Display calibration only: leave the audible gain and every other meter unchanged.
-    const calibrate=value=>Math.max(0,Math.min(1,value<=.95?value*.88:.836+.164*Math.pow((value-.95)/.05,2)));
     [0, 1].forEach(channel => {
       const x = s * (.26 + channel * .48), y = s * .57, r = s * .205;
       const angle = value => Math.PI * (1.15 + value * .70);
@@ -297,9 +266,7 @@ class DMAudioVisualizer {
         if (i % 3 === 0) this.text(String(-60 + i * 5), x + Math.cos(a) * (r + s * .035),
           y + Math.sin(a) * (r + s * .035), color, 8, 'center');
       }
-      const memory=calibrate(channel?this.peakHoldR:this.peakHoldL);
-      if(memory>.001){const peakAngle=angle(memory),color=memory>.9?'#ff6655':'#ffd181',px=x+Math.cos(peakAngle)*r,py=y+Math.sin(peakAngle)*r;c.save();c.fillStyle=color;c.shadowColor=color;c.shadowBlur=8;c.beginPath();c.arc(px,py,2.5,0,Math.PI*2);c.fill();c.restore();}
-      const a = angle(calibrate(this.levels[channel]));
+      const a = angle(this.levels[channel]);
       this.line([[x, y], [x + Math.cos(a) * r * .93, y + Math.sin(a) * r * .93]], '#f6dfb4', 2);
       c.beginPath(); c.arc(x, y, s * .014, 0, Math.PI * 2); c.fillStyle = '#dbbd81'; c.fill();
       this.text(channel ? 'R · VU' : 'L · VU', x, y + s * .045, '#d4c3a2', 10, 'center');
@@ -317,10 +284,6 @@ class DMAudioVisualizer {
       const h = value / 255 * height;
       c.fillStyle = '#1c3547'; c.fillRect(x + i * width, bottom - height, width - 2, height);
       c.fillStyle = gradient; c.fillRect(x + i * width, bottom - h, width - 2, h);
-      const level=value/255,now=this.peakFrameAt;
-      if(level>0&&level>=this.peakValues[i]){this.peakValues[i]=level;this.spectrumHoldUntil[i]=now+300;this.spectrumFall[i]=0;}
-      else if(!this.active||now>this.spectrumHoldUntil[i]){this.spectrumFall[i]+=this.peakDelta*1.8;this.peakValues[i]=Math.max(level,this.peakValues[i]-this.spectrumFall[i]*this.peakDelta);}
-      if(this.peakValues[i]>.001){const y=bottom-this.peakValues[i]*height,color=this.peakValues[i]>.92?'#ffae79':'#e3fcff';c.save();c.fillStyle=color;c.globalAlpha=.28;c.fillRect(x+i*width-1,y-2,width,5);c.globalAlpha=1;c.fillRect(x+i*width,y-1,width-2,2.5);c.restore();}
     }
     ['20 Hz', '100', '1k', '10k', '20k'].forEach((t, i) => this.text(t, x + s * .82 * i / 4, s * .79, '#72869d', 9, i === 4 ? 'right' : 'left'));
   }
@@ -353,7 +316,6 @@ class DMAudioVisualizer {
     const c = this.ctx, s = this.size, start = s * .13, width = s * .75, count = 32, cell = width / count;
     const height = s * .095;
     const clubGradient=c.createLinearGradient(start,0,start+width,0);clubGradient.addColorStop(0,'#b84dff');clubGradient.addColorStop(1,'#ff4ecd');
-    const nexusGradient=c.createLinearGradient(start,0,start+width,0);nexusGradient.addColorStop(0,'#288fff');nexusGradient.addColorStop(.58,'#38acff');nexusGradient.addColorStop(.60,'#19e68c');nexusGradient.addColorStop(.90,'#54f0a2');nexusGradient.addColorStop(1,'#ffffff');
     this.text(nexus ? 'NEXUS · STEREO LEVEL' : 'CLASSIC · STEREO LEVEL', s / 2, s * .23, '#9eb3c8', 10, 'center');
     [0, 1].forEach(channel => {
       const y = s * (.37 + channel * .20);
@@ -362,11 +324,10 @@ class DMAudioVisualizer {
         const db = -60 + (i + 1) / count * 60;
         const color = nexus ? (channel ? '#54de99' : '#38acff') : db > -6 ? '#ff5353' : db > -18 ? '#ffae43' : '#53df8b';
         c.globalAlpha = (i + 1) / count <= this.levels[channel] ? 1 : .13;
-        c.fillStyle = nexus?nexusGradient:this.clubTheme?clubGradient:color; c.fillRect(start + i * cell, y, cell - 2, height);
+        c.fillStyle = this.clubTheme?clubGradient:color; c.fillRect(start + i * cell, y, cell - 2, height);
       }
       c.globalAlpha = 1;
-      const memory=channel?this.peakHoldR:this.peakHoldL;
-      if(memory>.001){const peakX=start+Math.min(width-2.5,memory*width),color=nexus?'#ffffff':memory>.9?'#ffac80':'#f2fcff';c.save();c.fillStyle=color;c.globalAlpha=.28;c.fillRect(peakX-2,y-2,6.5,height+4);c.globalAlpha=1;c.fillRect(peakX,y-1,2.5,height+2);c.restore();}
+      if (this.peaks[channel] > 0) {c.fillStyle = '#f2f7ff'; c.fillRect(start + Math.min(count - 1, Math.floor(this.peaks[channel] * count)) * cell, y - 3, cell - 2, 2);}
       this.text(this.levels[channel] > 0 ? (this.levels[channel] * 60 - 60).toFixed(1) + ' dBFS' : '−∞ dBFS', start + width, y + height + s * .045, '#b6c8d8', 9, 'right');
     });
     [-60, -36, -18, -6, 0].forEach(db => this.text(String(db), start + (db + 60) / 60 * width, s * .76, '#7b91a8', 8, 'center'));
