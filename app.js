@@ -85,6 +85,20 @@ else portraitMedia.addListener(portraitChanged);
 let mode = 'local', tracks = [], index = -1, timer, epoch = 0, liveTracks = [];
 let liveMetadataGeneration=0,liveMetadataSequence=0,liveMetadataPending=null;
 let liveTrackTiming=null;
+let hiddenTrackKeys=new Set();try{const saved=JSON.parse(localStorage.getItem('dm_hidden_tracks')||'[]');if(Array.isArray(saved))hiddenTrackKeys=new Set(saved.filter(key=>typeof key==='string'));}catch{}
+function hiddenTrackIdentity(track){const file=track.file||track,name=String(file.name||track.name||'').trim().normalize('NFC'),size=Number(file.size??track.size)||0;return name?'file:'+JSON.stringify([name,size]):track.id?'id:'+track.id:'';}
+function isHiddenTrack(track){const key=hiddenTrackIdentity(track);return !!key&&hiddenTrackKeys.has(key);}
+function hideTrackFromApp(track){
+  const key=hiddenTrackIdentity(track);if(!key)return;
+  const next=new Set(hiddenTrackKeys);next.add(key);
+  try{localStorage.setItem('dm_hidden_tracks',JSON.stringify([...next]));}catch(error){status('Impossibile salvare i brani nascosti: memoria dell’app piena');return;}
+  hiddenTrackKeys=next;const removed=tracks.indexOf(track),wasCurrent=removed===index,active=wasCurrent&&mode==='local';
+  if(active){stop();audio.removeAttribute('src');audio.load();resumeState=null;pendingResume=null;try{localStorage.removeItem('dm-playback-resume');window.AndroidMedia?.savePlaybackResume?.('{}');}catch{}}
+  playlistIds=playlistIds.filter(id=>id!==trackKey(track));tracks=tracks.filter(row=>!isHiddenTrack(row));
+  if(wasCurrent){index=-1;if(mode==='local'&&tracks.length)load(Math.min(removed,tracks.length-1),false);else if(mode==='local')resetInfo();}
+  else if(removed>=0&&removed<index)index--;
+  savePlaylist();render();status('Nascosto dalla libreria dell’app · file conservato sul dispositivo');
+}
 let localPageState=null;
 let streamingSection='live',youtubeVideoId='',compilationLoaded=false,compilationLoading=false;
 let youtubeSelection=0,onlineCurrent=null,onlineQueue=[],onlineResult=[],onlineSearchGeneration=0;
@@ -122,9 +136,14 @@ function syncYouTubePlayer(){
   const r=$('youtube-container').getBoundingClientRect();if(r.width<1||r.height<1)return;
   AndroidMedia.youtubePlayer(JSON.stringify({videoId:youtubeVideoId,viewportWidth:innerWidth,x:r.left,y:r.top,width:r.width,height:r.height}));
 }
+function pausePreviousAudioForYouTube(){
+  const native=window.DMEnhancements?.nativeSnapshot?.();
+  if(native?.playing||!audio.paused||streamWanted){persistPlaybackPosition(true);pause();}
+  playIcon(false);
+}
 function setStreamingSection(section,resumeLive=false){
   updateLiveIndicator(false);
-  pause();playIcon(false);clearInterval(timer);epoch++;audio.removeAttribute('src');audio.load();onlineCurrent=null;onlineSearchGeneration++;document.body.classList.remove('online-playing','online-preview','explore-browser','live-ready','live-cover-ready');$('online-player-bar').hidden=true;
+  if(section==='compilations')pausePreviousAudioForYouTube();else pause();playIcon(false);clearInterval(timer);epoch++;audio.removeAttribute('src');audio.load();onlineCurrent=null;onlineSearchGeneration++;document.body.classList.remove('online-playing','online-preview','explore-browser','live-ready','live-cover-ready');$('online-player-bar').hidden=true;
   window.AndroidMedia?.closeYouTubeBrowser?.();closeCompilationPlayer();streamingSection=['compilations','explore'].includes(section)?section:'live';
   const compilation=mode==='stream'&&streamingSection==='compilations';
   document.body.classList.toggle('explore-theme',mode==='stream'&&streamingSection==='explore');
@@ -133,14 +152,15 @@ function setStreamingSection(section,resumeLive=false){
   $('stream-live').setAttribute('aria-pressed',String(isLiveMode()));$('stream-explore').setAttribute('aria-pressed',String(mode==='stream'&&streamingSection==='explore'));
   $('live-settings').hidden=!isLiveMode();$('online-browser').hidden=mode!=='stream'||streamingSection!=='explore';
   if(mode==='stream'){mediaState('paused');resetInfo();streamSignature='';const panel=$('playlist-panel'),visual=$('visual-panel');panel.hidden=true;panel.style.display='none';visual.hidden=false;visual.style.display='block';document.body.classList.remove('playlist-open');$('playlist-toggle').setAttribute('aria-expanded','false');for(const id of ['prev','next','seek','playback-mode'])$(id).disabled=true;$('streaming-artwork').hidden=!isLiveMode();if(isLiveMode()){scrolling('title','In attesa della diretta');scrolling('artist','DM Recaster Pro');}}
-  if(compilation){pause();playIcon(false);clearInterval(timer);epoch++;loadCompilations();}
+  if(mode==='local'||isLiveMode())saveBluetoothSource();
+  if(compilation){pausePreviousAudioForYouTube();playIcon(false);clearInterval(timer);epoch++;loadCompilations();}
   else if(mode==='stream'&&streamingSection==='explore'){document.body.classList.add('explore-browser');renderOnlineGenres();}
   else if(isLiveMode()){startLiveMetadataPolling();if(resumeLive)play();}
   updateLayout();
 }
 function openCompilation(video){
   if(!/^[\w-]{11}$/.test(video.id))return;
-  pause();playIcon(false);try{window.AndroidMedia?.closeYouTubePlayer?.();}catch{}$('youtube-container').replaceChildren();youtubeVideoId=video.id;$('compilation-grid').hidden=true;$('youtube-panel').hidden=false;$('youtube-title').textContent=video.title;document.body.classList.add('youtube-playing');
+  pausePreviousAudioForYouTube();try{window.AndroidMedia?.closeYouTubePlayer?.();}catch{}$('youtube-container').replaceChildren();youtubeVideoId=video.id;$('compilation-grid').hidden=true;$('youtube-panel').hidden=false;$('youtube-title').textContent=video.title;document.body.classList.add('youtube-playing');
   for(const tile of $('youtube-strip').children){const active=tile.dataset.videoId===video.id;tile.classList.toggle('is-active',active);tile.setAttribute('aria-pressed',String(active));}
   $('youtube-external').href='https://www.youtube.com/watch?v='+video.id;
   if(IS_ANDROID_APP){requestAnimationFrame(syncYouTubePlayer);}
@@ -539,7 +559,9 @@ function render() {requestAnimationFrame(()=>window.DMEnhancements?.updateQuickA
     remove.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>';
     if(libraryView !== 'playlist' && localLibrary){remove.classList.add('track-add');remove.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>';remove.title='Aggiungi alla playlist';remove.setAttribute('aria-label','Aggiungi alla playlist '+title.textContent);remove.disabled=playlistIds.includes(trackKey(t));remove.onclick=()=>addToPlaylist(t);}
     else {remove.disabled=!localLibrary;remove.onclick=()=>{playlistIds=playlistIds.filter(id=>id!==trackKey(t));savePlaylist();render();};}
-    li.append(b, duration, remove); list.append(li);
+    li.append(b, duration, remove);
+    if(localLibrary){const hide=document.createElement('button');hide.type='button';hide.className='track-hide';hide.setAttribute('aria-label','Nascondi dall’app '+title.textContent+' senza cancellare il file');hide.title='Nascondi dall’app · il file resta sul dispositivo';hide.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>';hide.onclick=event=>{event.stopPropagation();hideTrackFromApp(t);};li.classList.add('has-hide-track');li.append(hide);}
+    list.append(li);
   });
 }
 function groupName(track) {
@@ -957,7 +979,7 @@ function silenceAllPlayback(){
   for(const element of document.querySelectorAll('audio,video')){element.autoplay=false;element.volume=0;element.muted=true;element.pause();element.removeAttribute('src');element.load();}
   if(androidStream)androidStream.stop();
   window.DMEnhancements?.releaseNativePlayback?.();
-  window.AndroidMedia?.nativePlaybackCommand?.('stop',0);
+  if(!window.DMEnhancements?.syncing)window.AndroidMedia?.nativePlaybackCommand?.('stop',0);
   window.AndroidMedia?.closeYouTubePlayer?.();window.AndroidMedia?.closeYouTubeBrowser?.();
   playIcon(false);mediaState('stopped');
 }
@@ -1116,7 +1138,7 @@ async function readTrack(track) {
 $('local').onclick = () => setMode('local'); if ($('stream')) $('stream').onclick = () => setMode('stream');
 $('stream-live').onclick=()=>setStreamingSection('live');$('stream-compilation').onclick=()=>setStreamingSection('compilations');$('youtube-back').onclick=closeCompilationPlayer;
 $('stream-explore').onclick=()=>setStreamingSection('explore');
-$('youtube-browse').onclick=()=>{document.body.classList.add('youtube-browsing');pause();mediaState('paused');closeCompilationPlayer();if(IS_ANDROID_APP&&window.AndroidMedia?.browseYouTube)AndroidMedia.browseYouTube();else window.open('https://m.youtube.com','_blank','noopener');};
+$('youtube-browse').onclick=()=>{document.body.classList.add('youtube-browsing');pausePreviousAudioForYouTube();mediaState('paused');closeCompilationPlayer();if(IS_ANDROID_APP&&window.AndroidMedia?.browseYouTube)AndroidMedia.browseYouTube();else window.open('https://m.youtube.com','_blank','noopener');};
 window.dmYouTubeBrowserClosed=()=>{document.body.classList.remove('youtube-browsing');if(mode==='stream'&&streamingSection==='compilations')closeCompilationPlayer();};
 $('recaster-url').value=recasterBase;
 if(IS_ANDROID_APP){window.AndroidMedia?.configureRecaster?.(recasterBase);syncAutoSources();}
@@ -1174,7 +1196,7 @@ $('files').onchange = e => {
   nativeLibraryLoaded = true;
   const selected = Array.from(e.target.files);
   e.target.value = '';
-  const added = selected.filter(f => !/\.m3u8?$/i.test(f.name) && (f.type.startsWith('audio/') || /\.(mp3|m4a|aac|ogg|oga|opus|flac|wav|wma|alac|aiff|aif)$/i.test(f.name)));
+  const added = selected.filter(f => !isHiddenTrack({file:f}) && !/\.m3u8?$/i.test(f.name) && (f.type.startsWith('audio/') || /\.(mp3|m4a|aac|ogg|oga|opus|flac|wav|wma|alac|aiff|aif)$/i.test(f.name)));
   const current = tracks[index], wasPlaying = !audio.paused;let updated = 0,reloadCurrent = false;
   for (const file of added) {
     let track = tracks.find(item => item.file.name === file.name && item.file.size === file.size);
@@ -1226,8 +1248,8 @@ audio.onloadedmetadata = () => {
   }
 };
 audio.onseeked = () => {if(lastMediaState !== 'stopped')mediaState(audio.paused ? 'paused' : 'playing');};
-if ('mediaSession' in navigator && !IS_ANDROID_APP) {
-  const actions={play,pause,stop};
+if ('mediaSession' in navigator && !IS_ANDROID_APP && !(IS_IOS_APP&&window.webkit?.messageHandlers?.dmRemotePlayer)) {
+  const actions={play:()=>window.dmRemotePlay?window.dmRemotePlay('remote'):play(),pause,stop};
   if(IS_IOS_APP)Object.assign(actions,{previoustrack:previousTrack,nexttrack:nextTrack,seekto:details=>{if(Number.isFinite(details.seekTime)&&!isLiveMode()){audio.currentTime=Math.max(0,Math.min(Number.isFinite(audio.duration)?audio.duration:Infinity,details.seekTime));syncIOSMediaSession();}},seekbackward:details=>{if(!isLiveMode())audio.currentTime=Math.max(0,audio.currentTime-(details.seekOffset||10));},seekforward:details=>{if(!isLiveMode())audio.currentTime=Math.min(Number.isFinite(audio.duration)?audio.duration:Infinity,audio.currentTime+(details.seekOffset||10));}});
   for(const [action,handler] of Object.entries(actions))try{navigator.mediaSession.setActionHandler(action,handler);}catch{}
 
@@ -1269,9 +1291,9 @@ function restoreNativeLibrary() {
     const playing=tracks[index];
     if(window.AndroidMedia && typeof AndroidMedia.library==='function') {
       const saved=JSON.parse(AndroidMedia.library());
-      if(Array.isArray(saved)){const ids=new Set(saved.map(t=>t.id));tracks=tracks.filter(t=>ids.has(t.id));index=playing?tracks.indexOf(playing):-1;}
+      if(Array.isArray(saved)){const ids=new Set(saved.map(t=>t.id));tracks=tracks.filter(t=>ids.has(t.id)&&!isHiddenTrack(t));index=playing?tracks.indexOf(playing):-1;}
       if(Array.isArray(saved)) for(const item of saved) {
-        if(!item.id || !item.name || /\.m3u8?$/i.test(item.name))continue;
+        if(!item.id || !item.name || /\.m3u8?$/i.test(item.name)||isHiddenTrack(item))continue;
         const path=encodeURIComponent(item.id);
         const fallback=filenameInfo(item.name);
         const title = cleanTitle(item.title) || fallback.title;
@@ -1301,7 +1323,7 @@ function restoreNativeLibrary() {
 
 window.dmLibraryChanged=message=>{restoreNativeLibrary();status(message || '');};
 if(IS_ANDROID_APP){restoreNativeLibrary();window.AndroidMedia?.scanMusic?.();}
-if(IS_IOS_APP)try{Promise.resolve(window.DMIOS?.library?.()||[]).then(saved=>{for(const track of saved){if(tracks.some(t=>t.file.name===track.file.name&&t.file.size===track.file.size))continue;track.title=cleanTitle(track.title)||filenameInfo(track.file.name).title;track.url=URL.createObjectURL(track.file);tracks.push(track);}if(index<0&&tracks.length)restoreLastTrack();render();}).catch(err=>{console.error(err);status('Importa i brani da File per creare la libreria');});}catch(err){console.error('Ripristino libreria iOS',err);}
+if(IS_IOS_APP)try{Promise.resolve(window.DMIOS?.library?.()||[]).then(saved=>{for(const track of saved){if(isHiddenTrack(track))continue;if(tracks.some(t=>t.file.name===track.file.name&&t.file.size===track.file.size))continue;track.title=cleanTitle(track.title)||filenameInfo(track.file.name).title;track.url=URL.createObjectURL(track.file);tracks.push(track);}if(index<0&&tracks.length)restoreLastTrack();render();}).catch(err=>{console.error(err);status('Importa i brani da File per creare la libreria');});}catch(err){console.error('Ripristino libreria iOS',err);}
 
 const intro=document.getElementById('intro');
 const versionBadge=document.getElementById('app-version');
@@ -1377,7 +1399,7 @@ function initializeWaveformSeekbar(){
   function schedule(){if(document.hidden)return;if(!frame)frame=requestAnimationFrame(draw);}
   function synchronizePlayback(fromAndroid=false){
     if(document.hidden&&!fromAndroid)return;
-    try{if(fromAndroid||window.DMEnhancements?.nativeActive)window.DMEnhancements?.refreshPlayback?.();}catch(e){console.warn("Ripristino sessione",e);}
+    try{if(fromAndroid&&!window.DMEnhancements?.nativeActive)window.DMEnhancements?.refreshPlayback?.();}catch(e){console.warn("Ripristino sessione",e);}
     const native=playbackClock();
     const isPlaying=native?!!native.playing:!audio.paused&&!audio.ended;
     if(!isPlaying){clearInterval(bufferPoll);bufferPoll=0;}
@@ -1391,7 +1413,7 @@ function initializeWaveformSeekbar(){
   }
   // Invoked by the foreground Activity, independently of WebView JS timers.
   window.dmPlaybackUiTick=state=>{
-    if(state&&state.id)resumedClock=state;
+    if(state&&state.id){resumedClock=state;if(state.state!==undefined)window.DMEnhancements?.receiveNativeSnapshot?.(state);}
     synchronizePlayback(true);
   };
   function updateBufferPolling(){
@@ -1458,3 +1480,61 @@ for(const event of ['play','playing','pause','ended','emptied'])audio.addEventLi
   strip.addEventListener('touchend',()=>{gesture=null;},{passive:true});strip.addEventListener('touchcancel',()=>{gesture=null;},{passive:true});
   strip.addEventListener('click',event=>{if(enabled()&&Date.now()<swipedUntil){event.preventDefault();event.stopImmediatePropagation();}},true);
 })();
+
+
+/* Accessory resume uses the last local/LIVE source, not a second audio element. */
+let bluetoothAutoEnabled=true,bluetoothBringToFront=false,bluetoothResumeBusy=false,bluetoothLastAuto=0;
+try{const saved=localStorage.getItem('dm-bluetooth-auto');if(saved!==null)bluetoothAutoEnabled=saved==='true';else if(IS_ANDROID_APP&&window.AndroidMedia?.bluetoothResumeState)bluetoothAutoEnabled=JSON.parse(AndroidMedia.bluetoothResumeState()).enabled!==false;bluetoothBringToFront=localStorage.getItem('dm-bluetooth-foreground')==='true';}catch{}
+function saveBluetoothSource(){
+  if(mode!=='local'&&!isLiveMode())return;
+  const value={source:isLiveMode()?'live':'local',url:isLiveMode()?normalizeLiveBaseUrl(recasterBase):'',updatedAt:Date.now()};
+  try{localStorage.setItem('dm-bluetooth-source',JSON.stringify(value));window.AndroidMedia?.saveBluetoothSource?.(JSON.stringify(value));}catch{}
+}
+function publishIOSRemoteState(){
+  if(!IS_IOS_APP||!window.webkit?.messageHandlers?.dmRemotePlayer)return;
+  const track=isLiveMode()?streamTrack:isOnlinePlayback()?onlineCurrent:tracks[index],clock=liveTrackClock();
+  try{window.webkit.messageHandlers.dmRemotePlayer.postMessage({title:track?.title||'DM Audio Player',artist:track?.artist||'',cover:track?.coverUrl||DEFAULT_COVER,playing:!audio.paused&&!audio.ended,live:isLiveMode(),duration:clock?.duration||(Number.isFinite(audio.duration)?audio.duration:0),position:clock?.position||(Number.isFinite(audio.currentTime)?audio.currentTime:0),autoEnabled:bluetoothAutoEnabled});}catch(error){console.warn('Controlli autoradio iOS',error);}
+}
+window.dmRemotePlay=async function(reason='remote'){
+  if(reason==='bluetooth'&&!bluetoothAutoEnabled)return;
+  if(bluetoothResumeBusy)return;
+  if(reason==='bluetooth'&&Date.now()-bluetoothLastAuto<5000)return;
+  if(reason==='bluetooth')bluetoothLastAuto=Date.now();bluetoothResumeBusy=true;
+  try{
+    const native=window.DMEnhancements?.nativeSnapshot?.();if(native?.playing)return;
+    if(native){DMEnhancements.nativeCommand('play');return;}
+    let saved;try{saved=JSON.parse(localStorage.getItem('dm-bluetooth-source')||'null');}catch{}
+    if(saved?.source==='live'){
+      if(saved.url){recasterBase=normalizeLiveBaseUrl(saved.url);localStorage.setItem('dm-recaster-url',recasterBase);}
+      if(mode!=='stream')setMode('stream');if(!isLiveMode())setStreamingSection('live');
+    }else{
+      if(mode!=='local')setMode('local');
+      if(!tracks.length&&IS_IOS_APP&&window.DMIOS?.library){const restored=await DMIOS.library();for(const t of restored){if(isHiddenTrack(t))continue;if(tracks.some(row=>row.id===t.id&&t.id||row.file?.name===t.file?.name&&row.file?.size===t.file?.size))continue;t.url=URL.createObjectURL(t.file);tracks.push(t);}}
+      if(index<0&&tracks.length)restoreLastTrack();
+      if(index<0){status('Aggiungi i brani per abilitare la ripresa Bluetooth');return;}
+    }
+    if(audio.paused||audio.ended)await play();publishIOSRemoteState();
+  }catch(error){console.error('Ripresa autoradio',error);status('Ripresa non disponibile: apri il player e premi Play');}finally{bluetoothResumeBusy=false;}
+};
+window.dmRemoteCommand=(action,position=0)=>{
+  if(action==='play')return window.dmRemotePlay('remote');
+  if(action==='toggle'){const native=window.DMEnhancements?.nativeSnapshot?.();return (native?native.playing:!audio.paused)?pause():window.dmRemotePlay('remote');}
+  if(action==='pause')return pause();if(action==='stop')return stop();
+  if(action==='next')return nextTrack();if(action==='previous')return previousTrack();
+  if(action==='seek'&&!isLiveMode()&&Number.isFinite(position))audio.currentTime=Math.max(0,Math.min(Number.isFinite(audio.duration)?audio.duration:Infinity,position));
+};
+window.addEventListener('dm:bluetooth-auto',()=>window.dmRemotePlay('bluetooth'));
+const bluetoothDialog=$('bluetooth-settings-dialog'),bluetoothToggle=$('bluetooth-auto'),foregroundToggle=$('bluetooth-foreground');
+bluetoothToggle.checked=bluetoothAutoEnabled;foregroundToggle.checked=bluetoothBringToFront;$('bluetooth-android-options').hidden=!IS_ANDROID_APP;
+function saveBluetoothOptions(){bluetoothAutoEnabled=bluetoothToggle.checked;bluetoothBringToFront=foregroundToggle.checked;try{localStorage.setItem('dm-bluetooth-auto',String(bluetoothAutoEnabled));localStorage.setItem('dm-bluetooth-foreground',String(bluetoothBringToFront));window.AndroidMedia?.setBluetoothResume?.(bluetoothAutoEnabled);window.AndroidMedia?.setBluetoothForeground?.(bluetoothBringToFront);}catch{}publishIOSRemoteState();}
+bluetoothToggle.onchange=saveBluetoothOptions;foregroundToggle.onchange=saveBluetoothOptions;
+$('bluetooth-settings-open').onclick=()=>{bluetoothDialog.hidden=false;};$('bluetooth-settings-close').onclick=()=>{bluetoothDialog.hidden=true;};
+$('bluetooth-associate').onclick=()=>window.AndroidMedia?.associateBluetoothCar?.();
+saveBluetoothOptions();
+let remoteStateAt=0;
+for(const name of ['playing','pause','ended','loadedmetadata','seeked'])audio.addEventListener(name,()=>{if(name==='playing')saveBluetoothSource();publishIOSRemoteState();});
+audio.addEventListener('timeupdate',()=>{if(Date.now()-remoteStateAt>1000){remoteStateAt=Date.now();publishIOSRemoteState();}});
+if(IS_IOS_APP&&window.webkit?.messageHandlers?.dmRemotePlayer){window.webkit.messageHandlers.dmRemotePlayer.postMessage({ready:true,autoEnabled:bluetoothAutoEnabled});publishIOSRemoteState();}
+
+function reattachNativePlayer(){if(!IS_ANDROID_APP||document.hidden)return;try{window.DMEnhancements?.refreshPlayback?.();const state=JSON.parse(window.AndroidMedia?.nativePlaybackState?.()||'{}');if(state.id&&state.state!==1&&state.state!==7){document.getElementById('intro')?.remove();document.body.classList.add('intro-done');window.DMEnhancements?.receiveNativeSnapshot?.(state);window.dmPlaybackUiTick?.(state);}}catch(error){console.warn('Riaggancio playback',error);}}
+document.addEventListener('DOMContentLoaded',reattachNativePlayer);document.addEventListener('visibilitychange',reattachNativePlayer);window.addEventListener('dm:app-resumed',reattachNativePlayer);window.addEventListener('focus',reattachNativePlayer);setTimeout(reattachNativePlayer,0);

@@ -1,6 +1,6 @@
 {
   "name": "dm-nexus-mobile",
-  "version": "0.1.84",
+  "version": "0.1.96",
   "private": true,
   "scripts": {
     "start": "node server.cjs",

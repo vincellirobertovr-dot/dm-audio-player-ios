@@ -1,0 +1,29 @@
+node_modules/
+test-results/
+playwright-report/
+android/build/
+android/signing/
+android/res/drawable/app_icon.png
+dist/
+server-*.log
+android/emulator-*.log
+
+# Capacitor iOS assets are regenerated; Android remains a separate native project.
+www-ios/
+*.ipa
+*.xcarchive/
+
+# GitHub package: local data and signing material
+backups/
+backup/
+build/
+.env
+.env.*
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.mobileprovision
+local.properties
