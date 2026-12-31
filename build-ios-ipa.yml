@@ -1,0 +1,105 @@
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check JavaScript
+        run: npm run check
+
+      - name: Prepare isolated iOS web assets
+        run: node scripts/prepare-ios.cjs
+
+      - name: Synchronize existing iOS platform
+        run: npx cap sync ios
+
+      - name: Install CocoaPods dependencies when applicable
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f ios/App/Podfile ]; then
+            cd ios/App
+            pod install
+          else
+            echo 'Existing Capacitor project uses Swift Package Manager; no Podfile needed.'
+          fi
+
+      - name: Validate Apple configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          plutil -lint ios/App/App/Info.plist
+          plutil -lint ios/App/App.xcodeproj/project.pbxproj
+          plutil -lint -s -r ios/App/App/Assets.xcassets/AppIcon.appiconset/Contents.json
+          for file in app.js style.css audio-visualizer.js online-catalog.js player-enhancements.js recaster-stream.js; do
+            cmp "$file" "ios/App/App/public/$file"
+          done
+          cmp www-ios/index.html ios/App/App/public/index.html
+
+      - name: Build unsigned iPhone and iPad application
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          version="$(node -p "require('./package.json').version")"
+          if [ -d ios/App/App.xcworkspace ]; then
+            target=(-workspace ios/App/App.xcworkspace)
+          else
+            target=(-project ios/App/App.xcodeproj)
+          fi
+          xcodebuild "${target[@]}" \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/ios \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY='' \
+            DEVELOPMENT_TEAM='' \
+            MARKETING_VERSION="$version" \
+            CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
+            build
+
+      - name: Package unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=build/ios/Build/Products/Release-iphoneos/App.app
+          test -d "$app"
+          test -f "$app/Info.plist"
+          mkdir -p build/ipa/Payload
+          ditto "$app" build/ipa/Payload/App.app
+          cd build/ipa
+          /usr/bin/zip -qry App-unsigned.ipa Payload
+          unzip -t App-unsigned.ipa
+          shasum -a 256 App-unsigned.ipa > App-unsigned.ipa.sha256
+
+      - name: Upload downloadable IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: App-unsigned
+          path: |
+            build/ipa/App-unsigned.ipa
+            build/ipa/App-unsigned.ipa.sha256
+          if-no-files-found: error
+          retention-days: 30
